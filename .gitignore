@@ -60,3 +60,6 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# Secrets locaux (jamais versionnés) — voir Support/Secrets.example.plist
+Secrets.plist
