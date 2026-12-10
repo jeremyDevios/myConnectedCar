@@ -1,0 +1,82 @@
+import Foundation
+
+/// Formatage centralisé des valeurs (aucune unité en dur éparpillée dans les vues).
+enum Formatting {
+    static func percent(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))"
+    }
+
+    static func kilometers(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))"
+    }
+
+    static func temperature(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return "\(Int(value.rounded()))°"
+    }
+
+    static func kwh(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    static func voltage(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// Consommation électrique brute (Wh/100 km) → kWh/100 km.
+    static func electricConsumption(_ raw: Double?) -> String {
+        guard let raw else { return "—" }
+        return (raw / 1000).formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// Consommation de carburant brute (trajets) → L/100 km.
+    static func fuelConsumption(_ raw: Double?) -> String {
+        guard let raw else { return "—" }
+        return (raw / 100).formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// Volume en litres (entier, groupé).
+    static func liters(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
+    }
+
+    static func oneDecimal(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(1)))
+    }
+
+    /// Vitesse en km/h (entier).
+    static func speed(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.precision(.fractionLength(0)))
+    }
+
+    static func mileage(_ value: Double?) -> String {
+        guard let value else { return "—" }
+        return value.formatted(.number.grouping(.automatic))
+    }
+
+    /// Durée restante (ex. "3 h 15 min" ou "42 min").
+    static func duration(_ seconds: TimeInterval?) -> String {
+        guard let seconds, seconds > 0 else { return "—" }
+        let hours = Int(seconds) / 3600
+        let minutes = (Int(seconds) % 3600) / 60
+        if hours > 0 { return "\(hours) h \(minutes) min" }
+        return "\(minutes) min"
+    }
+
+    static func relativeTime(_ date: Date?) -> String {
+        guard let date else { return "—" }
+        let seconds = Int(Date().timeIntervalSince(date))
+        if seconds < 60 { return "à l'instant" }
+        let minutes = seconds / 60
+        if minutes < 60 { return "il y a \(minutes) min" }
+        let hours = minutes / 60
+        return "il y a \(hours) h"
+    }
+}
