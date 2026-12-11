@@ -1,63 +1,109 @@
 import SwiftUI
 
-/// Batterie verticale remplie de liquide (de bas en haut).
-/// - Dégradé rouge → orange → jaune → vert selon la progression.
-/// - Surface de liquide en vague sinusoïdale continue, sur deux couches
-///   (technique « Water Drop Wave Form » de Kavsoft).
-/// - Bulles qui montent pendant la charge réelle.
-struct LiquidBatteryView: View {
-    let level: Double      // 0…1
-    let isCharging: Bool
+/// Conteneur vertical rempli de liquide (batterie électrique ou réservoir
+/// d'essence). Le liquide, d'une couleur unique, monte de bas en haut avec une
+/// surface en vague. Le remplissage est animé de 0 vers `level` (piloté par le
+/// temps réel, donc fiable à l'apparition comme à chaque mise à jour).
+struct LiquidTankView: View {
+    let level: Double          // 0…1
+    let color: Color           // couleur unique du liquide
+    var showsTerminal = false  // borne de batterie en haut
+    var isCharging = false     // bulles animées (charge électrique réelle)
+    var cornerRadius: CGFloat = 12
+
+    @State private var targetLevel: Double = 0
+    @State private var fillStartedAt: Date?
 
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     private var charging: Bool { isCharging && !reduceMotion }
+    private let fillDuration: TimeInterval = 1.4
 
     var body: some View {
         TimelineView(.animation) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             let phase = reduceMotion ? 0 : time * 2.0
+            let displayLevel = currentLevel(at: context.date)
 
             VStack(spacing: 5) {
-                // Borne (positive)
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(.white.opacity(0.28))
-                    .frame(width: 44, height: 13)
+                if showsTerminal {
+                    RoundedRectangle(cornerRadius: 3, style: .continuous)
+                        .fill(.white.opacity(0.28))
+                        .frame(width: 40, height: 12)
+                }
 
                 ZStack {
-                    // Corps de la batterie (vide)
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    // Corps du réservoir (vide)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .fill(.white.opacity(0.06))
 
-                    // Couche arrière (plus claire) → épaisseur du liquide
+                    // Couche arrière (atténuée) → épaisseur du liquide
                     Rectangle()
-                        .fill(liquidGradient)
-                        .clipShape(WaveShape(progress: level, phase: phase, amplitude: 6))
+                        .fill(color)
+                        .clipShape(WaveShape(progress: displayLevel, phase: phase, amplitude: 6))
                         .opacity(0.5)
 
                     // Couche avant (principale)
                     Rectangle()
-                        .fill(liquidGradient)
-                        .clipShape(WaveShape(progress: level, phase: phase + .pi * 0.6, amplitude: 5))
+                        .fill(color)
+                        .clipShape(WaveShape(progress: displayLevel, phase: phase + .pi * 0.6, amplitude: 5))
 
                     // Bulles pendant la charge
                     if charging {
-                        BubblesView(time: time, level: level)
+                        BubblesView(time: time, level: displayLevel)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                         .stroke(.white.opacity(0.12), lineWidth: 1.5)
                 )
             }
         }
+        .onAppear { restart(to: level) }
+        .onChange(of: level) { _, newValue in restart(to: newValue) }
     }
 
-    private var liquidGradient: LinearGradient {
-        LinearGradient(
-            colors: [Theme.batteryRed, Theme.batteryOrange, Theme.batteryYellow, Theme.batteryGreen],
-            startPoint: .bottom, endPoint: .top
+    /// Niveau affiché à l'instant `date` : interpolé de 0 vers `targetLevel`
+    /// avec une courbe easeOut cubique sur `fillDuration`.
+    private func currentLevel(at date: Date) -> Double {
+        guard let fillStartedAt, !reduceMotion else { return targetLevel }
+        let elapsed = date.timeIntervalSince(fillStartedAt)
+        let fraction = min(max(elapsed / fillDuration, 0), 1)
+        let eased = 1 - pow(1 - fraction, 3)
+        return targetLevel * eased
+    }
+
+    private func restart(to value: Double) {
+        targetLevel = min(max(value, 0), 1)
+        fillStartedAt = reduceMotion ? nil : Date()
+    }
+}
+
+/// Batterie électrique : liquide d'une couleur unique selon le niveau.
+struct LiquidBatteryView: View {
+    let level: Double
+    let isCharging: Bool
+
+    var body: some View {
+        LiquidTankView(
+            level: level,
+            color: Theme.batteryColor(level: level),
+            showsTerminal: true,
+            isCharging: isCharging
+        )
+    }
+}
+
+/// Réservoir d'essence vertical rempli de liquide orange.
+struct FuelTankView: View {
+    let level: Double
+
+    var body: some View {
+        LiquidTankView(
+            level: level,
+            color: Theme.fuel,
+            showsTerminal: false
         )
     }
 }

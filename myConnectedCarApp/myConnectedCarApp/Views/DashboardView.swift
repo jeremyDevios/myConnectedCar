@@ -12,14 +12,13 @@ struct DashboardView: View {
             background
 
             ScrollView {
-                VStack(spacing: 18) {
+                VStack(spacing: 12) {
                     header
 
-                    if AppConfig.carModelURL != nil {
-                        CarModelView(modelURL: AppConfig.carModelURL, imageURL: model.pictureURL)
-                    }
+                    vehicleHero
 
-                    hero
+                    EnergyLevelsPanel(model: model)
+                        .id(model.refreshCount)
 
                     if model.isPlugged == true || model.isCharging {
                         ChargingStatusCard(
@@ -51,13 +50,10 @@ struct DashboardView: View {
                     maintenanceRow
                     lastTripRow
                     tripsLink
-                    fuelConsumedRow
-                    lockRow
                     alarmRow
                     ignitionRow
                     alertsRow
                     mapCard
-                    preconditioningCard
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 12)
@@ -101,7 +97,7 @@ struct DashboardView: View {
         ZStack {
             Theme.background.ignoresSafeArea()
             RadialGradient(
-                colors: [Theme.batteryGreen.opacity(0.14), .clear],
+                colors: [Theme.fuel.opacity(0.14), .clear],
                 center: .top, startRadius: 0, endRadius: 420
             )
             .ignoresSafeArea()
@@ -116,105 +112,43 @@ struct DashboardView: View {
             .foregroundStyle(Theme.textSecondary)
     }
 
-    /// Héro : batterie à liquide à gauche, groupe titre + voiture à droite.
-    private var hero: some View {
-        ZStack(alignment: .trailing) {
-            // Groupe titre + voiture (colonne de droite, aligné sur l'avant)
-            VStack(alignment: .leading, spacing: 6) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(model.brand ?? "")
-                        .font(.headline)
-                    Text(model.model ?? "")
-                        .font(.subheadline)
-                        .foregroundStyle(Theme.textSecondary)
-                }
-
-                carArrivingImage
-            }
-            .offset(x: 90)
-
-            // Batterie + % + autonomie (gauche, au premier plan)
-            VStack(spacing: 14) {
-                LiquidBatteryView(level: model.socProgress, isCharging: model.isCharging)
-                    .frame(width: 138, height: 230)
-
-                VStack(spacing: 4) {
-                    Text("\(model.socPercent) %")
-                        .font(.system(size: 40, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.batteryColor(level: model.socProgress))
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: model.socPercent)
-
-                    Text("autonomie électrique")
-                        .font(.caption)
-                        .foregroundStyle(Theme.textSecondary)
-
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text(Formatting.kilometers(model.electricRange))
-                            .font(.system(size: 26, weight: .bold, design: .rounded))
-                            .monospacedDigit()
-                        Text("km")
-                            .font(.headline)
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-
-                    if let total = model.totalRange {
-                        Text("\(Formatting.kilometers(total)) km au total")
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity)
-        .clipped()
-        .padding(.vertical, 8)
-    }
-
-    @ViewBuilder
-    private var carArrivingImage: some View {
-        if let url = model.pictureURL {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                }
-            }
-            .frame(width: 295, height: 295)
-            .opacity(0.5)
-            .allowsHitTesting(false)
-        }
+    /// Marque → modèle → véhicule (photo API / 3D) avec halo + cercle au sol.
+    private var vehicleHero: some View {
+        VehicleHeroView(
+            brand: model.brand,
+            modelName: model.model,
+            imageURL: model.pictureURL,
+            modelURL: AppConfig.carModelURL
+        )
     }
 
     private var infoGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-            StatCard(icon: "battery.75percent",
-                     title: "SoH · Niveau d'usure",
-                     value: "\(Formatting.percent(model.batteryHealthCapacity)) %",
-                     tint: Theme.batteryGreen)
-            StatCard(icon: "fuelpump.fill",
-                     title: "Carburant",
-                     value: "\(Formatting.percent(model.fuelLevel)) %",
-                     tint: Theme.batteryAmber)
-            StatCard(icon: "thermometer.medium",
-                     title: "Température",
-                     value: "\(Formatting.temperature(model.outsideTemperature))C",
-                     tint: model.outsideTemperature ?? 0 < 10 ? Theme.cool : Theme.heat)
             StatCard(icon: "road.lanes",
                      title: "Kilométrage",
                      value: "\(Formatting.mileage(model.mileage)) km",
                      tint: Theme.textSecondary)
-            StatCard(icon: "car.battery",
+            StatCard(icon: "fuelpump",
+                     title: "Carburant consommé",
+                     value: model.totalFuelConsumedLiters.map { "\(Formatting.liters($0)) L" } ?? "—",
+                     tint: Theme.fuel,
+                     subtitle: fuelConsumedSubtitle)
+            StatCard(icon: "heart.text.square",
+                     title: "SoH",
+                     value: "\(Formatting.percent(model.batteryHealthCapacity)) %",
+                     tint: Theme.electric)
+            StatCard(icon: "thermometer.medium",
+                     title: "Température",
+                     value: "\(Formatting.temperature(model.outsideTemperature))C",
+                     tint: model.outsideTemperature ?? 0 < 10 ? Theme.cool : Theme.heat)
+            StatCard(icon: "batteryblock",
                      title: "Batterie 12 V",
                      value: "\(Formatting.voltage(model.serviceBatteryVoltage)) V",
                      tint: Theme.cool)
             StatCard(icon: "battery.100percent.bolt",
                      title: "Limite de charge",
                      value: model.chargingLimitPercent.map { "\($0) %" } ?? "—",
-                     tint: Theme.batteryGreen)
+                     tint: Theme.electric)
         }
     }
 
@@ -259,26 +193,6 @@ struct DashboardView: View {
             .glassFrame(cornerRadius: 22)
         }
         .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var fuelConsumedRow: some View {
-        if model.totalFuelConsumedLiters != nil || model.instantFuelConsumption != nil {
-            DetailRow(icon: "fuelpump",
-                      title: "Carburant consommé",
-                      value: fuelConsumedValue,
-                      tint: Theme.batteryAmber)
-        }
-    }
-
-    @ViewBuilder
-    private var lockRow: some View {
-        if model.isLocked != nil || model.areDoorsClosed != nil {
-            DetailRow(icon: model.isLocked == true ? "lock.fill" : "lock.open.fill",
-                      title: "Verrouillage",
-                      value: lockValue,
-                      tint: model.isLocked == true ? Theme.batteryGreen : Theme.batteryAmber)
-        }
     }
 
     @ViewBuilder
@@ -328,17 +242,12 @@ struct DashboardView: View {
         }
     }
 
-    @ViewBuilder
-    private var preconditioningCard: some View {
-        if let active = model.isPreconditioningActive {
-            DetailRow(icon: "flame.fill",
-                      title: "Préconditionnement",
-                      value: active ? "En cours" : "Inactif",
-                      tint: active ? Theme.heat : Theme.textSecondary)
-        }
-    }
-
     // MARK: - Valeurs composées
+
+    private var fuelConsumedSubtitle: String? {
+        guard let km = model.estimatedTotalKilometers else { return nil }
+        return "estim : \(Int(km.rounded()).formatted(.number.grouping(.automatic))) km"
+    }
 
     private var maintenanceValue: String {
         var parts: [String] = []
@@ -354,20 +263,6 @@ struct DashboardView: View {
         if let speed = model.lastTripAvgSpeed { parts.append("\(Formatting.speed(speed)) km/h moy.") }
         if let f = model.lastTripFuelConsumption { parts.append("\(Formatting.fuelConsumption(f)) L/100 km") }
         if let c = model.lastTripConsumption { parts.append("\(Formatting.electricConsumption(c)) kWh/100 km") }
-        return parts.joined(separator: " · ")
-    }
-
-    private var fuelConsumedValue: String {
-        var parts: [String] = []
-        if let total = model.totalFuelConsumedLiters { parts.append("\(Formatting.liters(total)) L au total") }
-        if let instant = model.instantFuelConsumption, instant > 0 { parts.append("\(Formatting.oneDecimal(instant)) L/100 km actuel") }
-        return parts.joined(separator: " · ")
-    }
-
-    private var lockValue: String {
-        var parts: [String] = []
-        if let locked = model.isLocked { parts.append(locked ? "Verrouillé" : "Déverrouillé") }
-        if let closed = model.areDoorsClosed { parts.append(closed ? "Portes fermées" : "Porte ouverte") }
         return parts.joined(separator: " · ")
     }
 }

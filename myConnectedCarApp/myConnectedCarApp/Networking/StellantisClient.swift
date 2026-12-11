@@ -55,9 +55,14 @@ final class StellantisClient {
         URLComponents(string: href)?.queryItems?.first(where: { $0.name == "pageToken" })?.value
     }
 
+    /// Trajets récents (par défaut les 90 derniers jours).
+    func recentTrips(vehicleID: String, days: Double = 90) async throws -> [Trip] {
+        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-days * 24 * 3600))
+        return try await trips(vehicleID: vehicleID, since: since)
+    }
+
     func lastTrip(vehicleID: String) async throws -> Trip? {
-        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-90 * 24 * 3600))
-        let recent = try await trips(vehicleID: vehicleID, since: since)
+        let recent = try await recentTrips(vehicleID: vehicleID)
         return recent.sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }.first
     }
 

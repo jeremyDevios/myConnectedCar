@@ -49,6 +49,9 @@ final class DashboardModel {
     private(set) var longitude: Double?
     private(set) var lastFetchedAt: Date?
 
+    /// Incrémenté à chaque récupération réussie → redéclenche l'animation des jauges.
+    private(set) var refreshCount = 0
+
     var errorMessage: String?
 
     init() {
@@ -62,6 +65,59 @@ final class DashboardModel {
 
     var socPercent: Int { Int((stateOfCharge ?? 0).rounded()) }
     var isCharging: Bool { chargingStatus == .inProgress }
+
+    // MARK: - Énergie (panneau « Niveaux d'énergie »)
+
+    /// Niveau de carburant normalisé (0…1).
+    var fuelProgress: Double {
+        guard let fuelLevel else { return 0 }
+        return min(max(fuelLevel / 100, 0), 1)
+    }
+
+    var fuelPercent: Int { Int((fuelLevel ?? 0).rounded()) }
+
+    /// Autonomie électrique « pleine », déduite linéairement du niveau %.
+    var fullElectricRange: Double? {
+        guard let electricRange else { return nil }
+        guard let soc = stateOfCharge, soc > 0 else { return electricRange }
+        return electricRange / (soc / 100)
+    }
+
+    /// Autonomie thermique « pleine », déduite linéairement du niveau %.
+    var fullFuelRange: Double? {
+        guard let fuelRange else { return nil }
+        guard let level = fuelLevel, level > 0 else { return fuelRange }
+        return fuelRange / (level / 100)
+    }
+
+    /// Dénominateur de la barre d'autonomie : pleine électrique + pleine essence.
+    var totalFullRange: Double? {
+        switch (fullElectricRange, fullFuelRange) {
+        case let (e?, f?): return e + f
+        case let (e?, nil): return e
+        case let (nil, f?): return f
+        case (nil, nil): return nil
+        }
+    }
+
+    /// Fraction (0…1) de la barre occupée par l'essence.
+    var fuelAutonomyFraction: Double {
+        guard let fuelRange, let total = totalFullRange, total > 0 else { return 0 }
+        return min(max(fuelRange / total, 0), 1)
+    }
+
+    /// Fraction (0…1) de la barre occupée par l'électrique.
+    var electricAutonomyFraction: Double {
+        guard let electricRange, let total = totalFullRange, total > 0 else { return 0 }
+        return min(max(electricRange / total, 0), 1)
+    }
+
+    /// Kilométrage total estimé à partir du carburant consommé,
+    /// avec une consommation fixe de 6 L/100 km.
+    var estimatedTotalKilometers: Double? {
+        guard let liters = totalFuelConsumedLiters else { return nil }
+        return liters / 6.0 * 100
+    }
 
     func login() async {
         isLoading = true
@@ -124,12 +180,15 @@ final class DashboardModel {
                 mileageBeforeMaintenance = m.mileageBeforeMaintenance
                 daysBeforeMaintenance = m.daysBeforeMaintenance
             }
-            if let t = try? await StellantisClient.shared.lastTrip(vehicleID: vehicle.id) {
-                lastTripDistance = t.distance
-                lastTripDuration = t.duration
-                lastTripAvgSpeed = t.kinetic?.avgSpeed.map { $0 * 3.6 }
-                lastTripConsumption = t.energyConsumptions?.first(where: { $0.type == "Electric" })?.avgConsumption
-                lastTripFuelConsumption = t.energyConsumptions?.first(where: { $0.type == "Fuel" })?.avgConsumption
+            if let trips = try? await StellantisClient.shared.recentTrips(vehicleID: vehicle.id) {
+                let sorted = trips.sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }
+                if let t = sorted.first {
+                    lastTripDistance = t.distance
+                    lastTripDuration = t.duration
+                    lastTripAvgSpeed = t.kinetic?.avgSpeed.map { $0 * 3.6 }
+                    lastTripConsumption = t.energyConsumptions?.first(where: { $0.type == "Electric" })?.avgConsumption
+                    lastTripFuelConsumption = t.energyConsumptions?.first(where: { $0.type == "Fuel" })?.avgConsumption
+                }
             }
             if let a = try? await StellantisClient.shared.alerts(vehicleID: vehicle.id) {
                 activeAlertsCount = a.filter { $0.active == true }.count
@@ -138,6 +197,7 @@ final class DashboardModel {
                 customerID = c
             }
 
+            refreshCount += 1
             lastFetchedAt = Date()
             errorMessage = nil
         } catch {
@@ -187,6 +247,7 @@ final class DashboardModel {
         activeAlertsCount = nil
         latitude = nil
         longitude = nil
+        refreshCount = 0
         lastFetchedAt = nil
         errorMessage = nil
     }

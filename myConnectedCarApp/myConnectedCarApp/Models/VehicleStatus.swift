@@ -32,7 +32,11 @@ struct VehicleStatus: Decodable {
     /// Autonomie thermique, en km.
     var fuelRangeKm: Double? { fuel?.autonomy }
     /// Carburant total consommé (litres, cumul à vie).
-    var totalFuelConsumedLiters: Double? { fuel?.ext?.fuel?.consumptions?.total }
+    /// L'API renvoie la valeur en centilitres (×100) → conversion en litres.
+    var totalFuelConsumedLiters: Double? {
+        guard let total = fuel?.ext?.fuel?.consumptions?.total else { return nil }
+        return total / 100
+    }
     /// Consommation instantanée de carburant (L/100 km).
     var instantFuelConsumption: Double? { fuel?.ext?.fuel?.consumptions?.instant }
     /// Autonomie totale (électrique + thermique), en km.
