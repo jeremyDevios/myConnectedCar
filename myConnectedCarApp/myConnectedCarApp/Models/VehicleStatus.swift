@@ -21,6 +21,15 @@ struct VehicleStatus: Decodable {
     var electric: Energy? { energies?.first { $0.type == .electric } }
     var fuel: Energy? { energies?.first { $0.type == .fuel } }
 
+    /// Date à laquelle le statut a réellement été remonté par le véhicule
+    /// (champ `updatedAt` global, sinon celui des énergies électrique / carburant).
+    var reportedAt: Date? {
+        if let top = updatedAt, let date = ISO8601DateParser.parse(top) { return date }
+        if let e = electric?.updatedAt, let date = ISO8601DateParser.parse(e) { return date }
+        if let f = fuel?.updatedAt, let date = ISO8601DateParser.parse(f) { return date }
+        return nil
+    }
+
     /// Niveau de batterie / état de charge, en %.
     var stateOfCharge: Double? { electric?.level }
     /// Autonomie électrique, en km.

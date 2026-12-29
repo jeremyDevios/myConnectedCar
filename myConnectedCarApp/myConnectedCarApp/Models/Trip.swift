@@ -38,15 +38,7 @@ struct Trip: Codable {
 
     var identifier: String { id ?? "\(startedAt ?? "")-\(distance ?? 0)" }
 
-    var startedDate: Date? {
-        guard let startedAt else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: startedAt) { return date }
-        let whole = ISO8601DateFormatter()
-        whole.formatOptions = [.withInternetDateTime]
-        return whole.date(from: startedAt)
-    }
+    var startedDate: Date? { ISO8601DateParser.parse(startedAt) }
 }
 
 struct TripKinetic: Codable {

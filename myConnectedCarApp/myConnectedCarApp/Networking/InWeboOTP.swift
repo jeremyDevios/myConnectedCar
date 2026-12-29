@@ -106,7 +106,10 @@ enum BigUInt {
     }
 
     static func mod(_ n: [UInt64], _ m: [UInt64]) -> [UInt64] {
-        var r = [UInt64](repeating: 0, count: n.count)
+        // r doit conserver une taille fixe (m.count + 1) : `sub` tronque le
+        // résultat, sinon le décalage `r << 1` perdrait son bit de retenue.
+        let rSize = m.count + 1
+        var r = [UInt64](repeating: 0, count: rSize)
         for i in stride(from: n.count * 64 - 1, through: 0, by: -1) {
             // r = r << 1
             var carry: UInt64 = 0
@@ -117,7 +120,11 @@ enum BigUInt {
             }
             // bring in bit i
             if (n[i / 64] >> (UInt64(i % 64))) & 1 == 1 { r[0] |= 1 }
-            if compare(r, m) >= 0 { r = sub(r, m) }
+            if compare(r, m) >= 0 {
+                var t = sub(r, m)
+                while t.count < rSize { t.append(0) }
+                r = t
+            }
         }
         return trim(r)
     }
@@ -234,14 +241,15 @@ final class InWeboOTP {
     static let shared = InWeboOTP()
 
     private let macid = "bb8e981582b0f31353108fb020bead1c"
+    private static let defaultKfact = "9f13ba238fbabba08e85d93638e98ef5e48682a9d3e5bc325c3dd6fac8199a6ce09e9b4f373aa6a75a905c3d690f6e3335d1e8e5b748ecec3020a794149033f6ada6896db6d73b8d43b8365bbe15b9ac66f49d4e684a3628f1e9f3deda0c4e24aba771946e6085b92c5ad312477152acf8db01e6aea4b409d5ac1a05c2fd4e95"
     private let exponent = 17
     private let iwHost = "https://otp.mpsa.com"
     private let blockSize = 128
 
     // État initial issu du DEFAULT_TOKEN de l'intégration de référence.
     private var iwid = "0.2.11"
-    private var iwTsync: Int64 = 0
-    private var kfact = "9f13ba238fbabba08e85d93638e98ef5e48682a9d3e5bc325c3dd6fac8199a6ce09e9b4f373aa6a75a905c3d690f6e3335d1e8e5b748ecec3020a794149033f6ada6896db6d73b8d43b8365bbe15b9ac66f49d4e684a3628f1e9f3deda0c4e24aba771946e6085b92c5ad312477152acf8db01e6aea4b409d5ac1a05c2fd4e95"
+    private var iwTsync: String = "0"
+    private var kfact = InWeboOTP.defaultKfact
     private var iwK0 = ""
     private var iwK1 = ""
     private var iwsecid = ""
@@ -252,6 +260,8 @@ final class InWeboOTP {
     private var challenge = ""
     private var defi = ""
     private(set) var isActivated = false
+    /// Journal brut des échanges avec le serveur InWebo (débug).
+    private(set) var debugLog = ""
 
     private init() {
         deviceID = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
@@ -265,7 +275,7 @@ final class InWeboOTP {
 
     private struct PersistedState: Codable {
         var iwid: String
-        var iwTsync: Int64
+        var iwTsync: String
         var kfact: String
         var iwK0: String
         var iwK1: String
@@ -346,6 +356,9 @@ final class InWeboOTP {
         req.setValue("Dalvik/2.1.0 (Linux; U; Android 8.0.0; Android SDK built for x86_64 Build/OSR1.180418.004)", forHTTPHeaderField: "User-Agent")
         let (data, _) = try await URLSession.shared.data(for: req)
         let text = String(data: data, encoding: .utf8) ?? ""
+        debugLog += "\n━━━ \(params["action"] ?? "?") (mode=\(params["mode"] ?? "?")) ━━━\n"
+        debugLog += "URL: \(components.url?.absoluteString ?? "")\n"
+        debugLog += "Réponse:\n\(text)\n"
         let body = text.contains("?>") ? String(text[text.range(of: "?>")!.upperBound...]) : text
         // Parse XML minimal : extrait les balises simples.
         var result: [String: Any] = [:]
@@ -355,9 +368,34 @@ final class InWeboOTP {
         for match in regex.matches(in: body, range: range) {
             guard let keyRange = Range(match.range(at: 1), in: body),
                   let valueRange = Range(match.range(at: 2), in: body) else { continue }
-            result[String(body[keyRange])] = String(body[valueRange])
+            let key = String(body[keyRange])
+            let value = String(body[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+            result[key] = value
         }
         return result
+    }
+
+    // MARK: - Débug
+
+    /// Efface le journal brut des échanges InWebo.
+    func clearDebugLog() { debugLog = "" }
+
+    /// Réinitialise l'état OTP (Keychain + mémoire) pour repartir d'une activation propre.
+    func reset() {
+        KeychainStore.delete(account: Self.stateAccount)
+        iwid = "0.2.11"
+        iwTsync = "0"
+        kfact = Self.defaultKfact
+        iwK0 = ""
+        iwK1 = ""
+        iwsecid = ""
+        iwsecval = ""
+        codepin = ""
+        challenge = ""
+        defi = ""
+        isActivated = false
+        deviceID = (0..<8).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+        iwalea = (0..<16).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
     }
 
     // MARK: - Activation (une seule fois : SMS + PIN)
@@ -371,7 +409,7 @@ final class InWeboOTP {
         ])
         guard setup["err"] as? String == "OK", let kiw = setup["Kiw"] as? String,
               let kfactValue = setup["Kfact"] as? String else {
-            throw APIError.http(-1, "Réponse d'activation InWebo invalide")
+            throw APIError.http(-1, "Réponse d'activation InWebo invalide (err=\(setup["err"] as? String ?? "inconnu"), réponse=\(setup))")
         }
         kfact = kfactValue
         let decodedKiw = decodeOAEP(kiw, modulusHex: kfact)
@@ -381,16 +419,22 @@ final class InWeboOTP {
               let pinEnc = oaepEncrypt(Data(pin.utf8), modulusHex: decodedKiw) else {
             throw APIError.http(-1, "Chiffrement OAEP impossible")
         }
-        let finalize = try await request([
+        var finalizeParams: [String: String] = [
             "action": "ActionFinalize", "mode": "activate", "id": iwid,
-            "lastsync": "\(iwTsync)", "version": "Generator-1.0/0.2.11",
+            "lastsync": iwTsync, "version": "Generator-1.0/0.2.11",
             "lang": "fr", "ack": "", "macid": macid,
             "serial": serial, "code": smsCode,
             "Kma": dataToHex(kmaEnc), "pin": dataToHex(pinEnc),
-            "name": "iOS"
-        ])
+            "name": "Android SDK built for x86_64 / UNKNOWN"
+        ]
+        finalizeParams.merge(rValues(synchro: false)) { (_, new) in new }
+        let finalize = try await request(finalizeParams)
         guard finalize["err"] as? String == "OK" else {
-            throw APIError.http(-1, "Finalisation de l'activation InWebo échouée")
+            throw APIError.http(-1, "Finalisation de l'activation InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"), réponse=\(finalize))")
+        }
+        synchro(finalize)
+        if let msN = finalize["ms_n"] as? String, msN == "1" {
+            try await finalizeMS(finalize)
         }
         save()
     }
@@ -400,7 +444,7 @@ final class InWeboOTP {
     func generateCode() async throws -> String {
         let setup = try await request([
             "action": "ActionSetup", "mode": "otp", "id": iwid,
-            "lastsync": "\(iwTsync)", "version": "Generator-1.0/0.2.11",
+            "lastsync": iwTsync, "version": "Generator-1.0/0.2.11",
             "macid": macid, "sid": iwsecid
         ])
         guard setup["err"] as? String == "OK", let ch = setup["challenge"] as? String else {
@@ -408,19 +452,16 @@ final class InWeboOTP {
         }
         challenge = ch
 
-        let r0 = sha256Hex(challenge + ";" + iwK0 + ";" + serial)
-        let r1 = sha256Hex(challenge + ";" + iwK0 + ";" + iwK1)
-        let r2 = sha256Hex(challenge + ";" + iwK0 + ";" + codepin)
-
-        let finalize = try await request([
+        var finalizeParams: [String: String] = [
             "action": "ActionFinalize", "mode": "otp", "id": iwid,
-            "lastsync": "\(iwTsync)", "version": "Generator-1.0/0.2.11",
+            "lastsync": iwTsync, "version": "Generator-1.0/0.2.11",
             "lang": "fr", "ack": "", "macid": macid,
-            "keytype": "0", "sid": iwsecid,
-            "R0": r0, "R1": r1, "R2": r2
-        ])
+            "keytype": "0", "sid": iwsecid
+        ]
+        finalizeParams.merge(rValues(synchro: false)) { (_, new) in new }
+        let finalize = try await request(finalizeParams)
         guard finalize["err"] as? String == "OK", let d = finalize["defi"] as? String else {
-            throw APIError.http(-1, "Finalisation OTP InWebo échouée")
+            throw APIError.http(-1, "Finalisation OTP InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"), réponse=\(finalize))")
         }
         defi = d
 
@@ -430,6 +471,75 @@ final class InWeboOTP {
         let second = (Int64(digest[4]) << 24) | (Int64(digest[5]) << 16) | (Int64(digest[6]) << 8) | Int64(digest[7])
         let nb = ((first & 0x0FFF_FFFF) * 1024) + (second & 1023)
         return numberToBase36(nb)
+    }
+
+    // MARK: - Réponses de challenge (R0/R1/R2)
+
+    /// Calcule R0/R1/R2 à la manière de `get_r()` de l'intégration de référence.
+    /// `synchro` est vrai uniquement dans le flux `ms_n` (R2 inclut alors le PIN).
+    private func rValues(synchro: Bool) -> [String: String] {
+        let iw = iwK0
+        let r0 = sha256Hex(challenge + ";" + iw + ";" + serial)
+        let r1 = sha256Hex(challenge + ";" + iw + ";" + iwK1)
+        let r2 = synchro
+            ? sha256Hex(challenge + ";" + iw + ";" + codepin)
+            : sha256Hex(challenge + ";" + iw + ";")
+        return ["R0": r0, "R1": r1, "R2": r2]
+    }
+
+    /// Met à jour l'état de session à partir d'une réponse `ActionFinalize`
+    /// (id, clés K0/K1 déchiffrées AES-ECB avec le KMA, Tsync).
+    private func synchro(_ xml: [String: Any]) {
+        let kmaKey = hexToData(generateKMA(codepin))
+        if let id = xml["id"] as? String, !id.isEmpty { iwid = id }
+        if let k0 = xml["K0"] as? String, !k0.isEmpty,
+           let dec = AESECB.crypt(hexToData(k0), key: kmaKey, encrypt: false) {
+            iwK0 = dataToHex(dec)
+        }
+        if let k1 = xml["K1"] as? String, !k1.isEmpty,
+           let dec = AESECB.crypt(hexToData(k1), key: kmaKey, encrypt: false) {
+            iwK1 = dataToHex(dec)
+        }
+        if let dk1 = xml["dK1"] as? String, !dk1.isEmpty {
+            iwK1 = String(sha256Hex("" + iwK1 + ";" + dk1).prefix(32))
+        }
+        if let tsync = xml["Tsync"] as? String, !tsync.isEmpty { iwTsync = tsync }
+    }
+
+    /// Flux « ms_n » (liaison du service mobile) requis par le serveur après
+    /// l'activation pour établir `iwsecid` / `iwsecval` (nécessaires à l'OTP).
+    private func finalizeMS(_ activationResponse: [String: Any]) async throws {
+        guard let msKey = activationResponse["ms_key"] as? String,
+              let msID = activationResponse["ms_id"] as? String,
+              let sid = activationResponse["s_id"] as? String,
+              let challengeValue = activationResponse["challenge"] as? String else {
+            throw APIError.http(-1, "Réponse ms_n InWebo incomplète")
+        }
+        challenge = challengeValue
+        let modulus = decodeOAEP(msKey, modulusHex: kfact)
+        var randomBytes = Data(count: 16)
+        for i in 0..<16 { randomBytes[i] = UInt8.random(in: 0...255) }
+        guard let msVal = oaepEncrypt(randomBytes, modulusHex: modulus) else {
+            throw APIError.http(-1, "Chiffrement ms_n OAEP impossible")
+        }
+        let kmaKey = hexToData(generateKMA(codepin))
+        guard let secVal = AESECB.crypt(randomBytes, key: kmaKey, encrypt: true) else {
+            throw APIError.http(-1, "Chiffrement ms_n AES impossible")
+        }
+        iwsecval = dataToHex(secVal)
+        iwsecid = sid
+
+        var params: [String: String] = [
+            "action": "ActionFinalize", "mode": "ms",
+            "ms_id0": msID, "ms_val0": dataToHex(msVal),
+            "macid": macid, "id": iwid, "lastsync": iwTsync, "ms_n": "1"
+        ]
+        params.merge(rValues(synchro: true)) { (_, new) in new }
+        let xml = try await request(params)
+        guard xml["err"] as? String == "OK" else {
+            throw APIError.http(-1, "Finalisation ms_n InWebo échouée (err=\(xml["err"] as? String ?? "inconnu"), réponse=\(xml))")
+        }
+        synchro(xml)
     }
 
     // MARK: - Helpers

@@ -52,6 +52,10 @@ struct LoginView: View {
                         .foregroundStyle(Theme.batteryRed)
                         .multilineTextAlignment(.center)
                 }
+
+                DebugLogView(log: NetworkDebugLog.shared.text) {
+                    NetworkDebugLog.shared.clear()
+                }
             }
             .padding(28)
         }

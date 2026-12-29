@@ -74,22 +74,20 @@ final class StellantisClient {
 
     /// `customer_id` (utilisé par les commandes MQTT), via l'endpoint car-associations.
     func customerID() async throws -> String {
-        let urlString = AppConfig.apiBaseURL.absoluteString
-            + "/applications/cvs/v4/mauv/car-associations?client_id=\(AppConfig.clientID)&locale=\(AppConfig.brand.locale)"
-        var request = URLRequest(url: URL(string: urlString)!)
-        if let token = StellantisAuth.shared.tokens?.accessToken {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        request.setValue(AppConfig.brand.realm, forHTTPHeaderField: "x-introspect-realm")
-        request.setValue("application/hal+json", forHTTPHeaderField: "Accept")
-        request.setValue("1234", forHTTPHeaderField: "x-transaction-id")
+        var components = URLComponents(url: AppConfig.apiBaseURL, resolvingAgainstBaseURL: false)!
+        components.path = "/applications/cvs/v4/mauv/car-associations"
+        components.queryItems = [
+            URLQueryItem(name: "client_id", value: AppConfig.clientID),
+            URLQueryItem(name: "locale", value: AppConfig.brand.locale)
+        ]
+        guard let url = components.url else { throw APIError.invalidResponse }
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? -1, String(data: data, encoding: .utf8) ?? "")
-        }
         struct Association: Decodable { let customer: String? }
-        let list = (try? JSONDecoder().decode([Association].self, from: data)) ?? []
+        let list: [Association] = try await perform(
+            url,
+            method: "GET",
+            additionalHeaders: ["x-transaction-id": "1234"]
+        )
         guard let customer = list.first?.customer, !customer.isEmpty else {
             throw APIError.http(-1, "customer_id introuvable")
         }
@@ -98,19 +96,11 @@ final class StellantisClient {
 
     /// Demande l'envoi d'un code SMS pour l'activation OTP InWebo.
     func requestSMSCode() async throws {
-        let urlString = AppConfig.apiBaseURL.absoluteString
-            + "/applications/cvs/v4/mobile/smsCode?client_id=\(AppConfig.clientID)"
-        var request = URLRequest(url: URL(string: urlString)!)
-        request.httpMethod = "POST"
-        if let token = StellantisAuth.shared.tokens?.accessToken {
-            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        }
-        request.setValue(AppConfig.brand.realm, forHTTPHeaderField: "x-introspect-realm")
-        request.setValue("application/hal+json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? -1, String(data: data, encoding: .utf8) ?? "")
-        }
+        var components = URLComponents(url: AppConfig.apiBaseURL, resolvingAgainstBaseURL: false)!
+        components.path = "/applications/cvs/v4/mobile/smsCode"
+        components.queryItems = [URLQueryItem(name: "client_id", value: AppConfig.clientID)]
+        guard let url = components.url else { throw APIError.invalidResponse }
+        try await performWithoutContent(url, method: "POST")
     }
 
     // MARK: - Interne
@@ -129,7 +119,28 @@ final class StellantisClient {
         try await perform(url, method: "GET")
     }
 
-    private func perform<T: Decodable>(_ url: URL, method: String, retried: Bool = false) async throws -> T {
+    private func performWithoutContent(_ url: URL, method: String) async throws {
+        let _: EmptyDecodable = try await perform(url, method: method)
+    }
+
+    private func perform<T: Decodable>(
+        _ url: URL,
+        method: String,
+        additionalHeaders: [String: String]
+    ) async throws -> T {
+        try await perform(url, method: method, additionalHeaders: additionalHeaders, retried: false)
+    }
+
+    private struct EmptyDecodable: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+
+    private func perform<T: Decodable>(
+        _ url: URL,
+        method: String,
+        additionalHeaders: [String: String] = [:],
+        retried: Bool = false
+    ) async throws -> T {
         var request = URLRequest(url: url)
         request.httpMethod = method
         if let token = StellantisAuth.shared.tokens?.accessToken {
@@ -137,21 +148,47 @@ final class StellantisClient {
         }
         request.setValue(AppConfig.brand.realm, forHTTPHeaderField: "x-introspect-realm")
         request.setValue("application/hal+json", forHTTPHeaderField: "Accept")
+        for (name, value) in additionalHeaders {
+            request.setValue(value, forHTTPHeaderField: name)
+        }
 
-        let (data, response) = try await session.data(for: request)
+        let endpoint = NetworkDebugLog.endpoint(url)
+        NetworkDebugLog.shared.record("\(method) \(endpoint)")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            NetworkDebugLog.shared.record("\(method) \(endpoint) → \(error.localizedDescription)")
+            throw error
+        }
         guard let http = response as? HTTPURLResponse else {
+            NetworkDebugLog.shared.record("\(method) \(endpoint) → invalid response")
             throw APIError.invalidResponse
         }
+        NetworkDebugLog.shared.record("\(method) \(endpoint) → HTTP \(http.statusCode)")
         if http.statusCode == 401, !retried {
+            NetworkDebugLog.shared.record("\(method) \(endpoint) → refreshing token")
             try await StellantisAuth.shared.refresh()
-            return try await perform(url, method: method, retried: true)
+            return try await perform(
+                url,
+                method: method,
+                additionalHeaders: additionalHeaders,
+                retried: true
+            )
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+            let summary = NetworkDebugLog.bodySummary(data)
+            NetworkDebugLog.shared.record("\(method) \(endpoint) ERROR body: \(summary)")
+            throw APIError.http(http.statusCode, summary)
         }
         do {
+            if data.isEmpty, T.self == EmptyDecodable.self {
+                return try JSONDecoder().decode(T.self, from: Data("{}".utf8))
+            }
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
+            NetworkDebugLog.shared.record("\(method) \(endpoint) DECODING ERROR: \(error.localizedDescription)")
             throw APIError.decoding(error)
         }
     }

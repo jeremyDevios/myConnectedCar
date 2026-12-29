@@ -6,15 +6,23 @@ import SwiftUI
 struct AnimatedNumberView: View {
     let value: Int
     var suffix: String = ""
-    var color: Color = Theme.textPrimary
+    var color: Color
     var font: Font = .body
 
-    @State private var target: Int = 0
+    @State private var target: Int
     @State private var startedAt: Date?
 
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     private let duration: TimeInterval = 0.9
+
+    init(value: Int, suffix: String = "", color: Color = Color.primary, font: Font = .body) {
+        self.value = value
+        self.suffix = suffix
+        self.color = color
+        self.font = font
+        _target = State(initialValue: value)
+    }
 
     var body: some View {
         TimelineView(.animation) { context in
@@ -25,8 +33,11 @@ struct AnimatedNumberView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
         }
-        .onAppear { restart() }
-        .onChange(of: value) { _, _ in restart() }
+        .onChange(of: value) { oldValue, newValue in
+            if oldValue != newValue {
+                restart()
+            }
+        }
     }
 
     private func currentValue(at date: Date) -> Int {

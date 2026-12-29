@@ -102,9 +102,11 @@ myConnectedCarApp/
 
 - **Déclarer l'URL scheme `mymacsdk`** : cible `myConnectedCarApp` → Info → URL Types → ajouter un scheme `mymacsdk`. Indispensable pour le retour de `ASWebAuthenticationSession` (redirect `mymacsdk://oauth2redirect/fr`).
 - **Secrets** : `Support/Secrets.plist` (gitignoré) contient déjà le `client_id`/`client_secret` Citroën FR ; `Support/Secrets.example.plist` (versionné) sert de modèle. Ne jamais committer `Secrets.plist`.
+- **App Group `group.app.vizualy.myConnectedCarApp`** : partagé entre l'app et l'extension widget pour l'instantané `WidgetSnapshot`. Les deux cibles ont déjà `CODE_SIGN_ENTITLEMENTS` (fichiers `.entitlements`) ; au premier build sur appareil, Xcode (signature automatique) doit provisionner ce groupe. Si l'App Group n'apparaît pas, l'activer dans Signing & Capabilities pour les deux cibles.
 
 ## État d'avancement
 
 - ✅ Phase 1 (lecture seule) : `App/AppConfig` + `Secrets`, `Models/` (Vehicle, VehicleStatus avec énergie/charge/SoH/préconditionnement), `Networking/` (Keychain, OAuth2 `ASWebAuthenticationSession`, client REST), `ViewModels/DashboardModel`, `ContentView` minimal. **Compile (`xcodebuild build`, simulator).**
 - ⏳ Phase 2 (commandes) : OTP InWebo (RSA-OAEP + AES-ECB) + client MQTT (`mwa.mpsa.com:8885`) pour chauffage/charge.
 - ✅ Phase 3 (UI lecture) : dashboard animé (anneau batterie + %, autonomie, carte de charge, SoH/température/kilométrage/énergie, préconditionnement), Liquid Glass + thème sombre. `Views/`, `DesignSystem/` (Theme, GlassCard, Formatting).
+- ✅ Widgets (petit / moyen / grand) : target `myConnectedCarWidget`, instantané partagé via App Group (`WidgetSnapshotStore` écrit par `DashboardModel.load()`), jauge « liquide » statique (batterie/essence), état de charge, autonomie. **Compile (`xcodebuild build`, simulator).**

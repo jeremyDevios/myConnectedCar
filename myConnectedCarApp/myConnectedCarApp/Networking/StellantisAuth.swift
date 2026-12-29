@@ -4,13 +4,16 @@ import AuthenticationServices
 enum StellantisAuthError: LocalizedError {
     case missingCode
     case missingRefreshToken
+    case sessionExpired
 
     var errorDescription: String? {
         switch self {
         case .missingCode:
-            return "Le code d'autorisation n'a pas été retourné."
+            return String(localized: "Le code d'autorisation n'a pas été retourné.")
         case .missingRefreshToken:
-            return "Aucun refresh token disponible, reconnectez-vous."
+            return String(localized: "Aucun refresh token disponible, reconnectez-vous.")
+        case .sessionExpired:
+            return String(localized: "Session expirée. Reconnectez-vous à votre compte Citroën.")
         }
     }
 }
@@ -23,6 +26,7 @@ final class StellantisAuth {
     private static let tokenAccount = "stellantis-oauth-tokens"
 
     private(set) var tokens: OAuthTokens?
+    private var refreshTask: Task<OAuthTokens, Error>?
 
     /// Garde une référence forte au fournisseur de contexte (la session ne le retient pas).
     private let presentationContextProvider = PresentationContextProvider()
@@ -78,22 +82,41 @@ final class StellantisAuth {
         persist()
     }
 
-    /// Rafraîchit l'access token. Les tokens sont stockés à chaque rotation.
+    /// Coalesce simultaneous 401 responses into one refresh-token request.
     @discardableResult
     func refresh() async throws -> OAuthTokens {
+        if let refreshTask {
+            return try await refreshTask.value
+        }
+
         guard let current = tokens, !current.refreshToken.isEmpty else {
             throw StellantisAuthError.missingRefreshToken
         }
-        let newTokens = try await tokenRequest([
-            "grant_type": "refresh_token",
-            "refresh_token": current.refreshToken
-        ])
-        tokens = newTokens
-        persist()
-        return newTokens
+
+        let task = Task { () -> OAuthTokens in
+            NetworkDebugLog.shared.record("OAUTH token refresh started")
+            do {
+                let newTokens = try await tokenRequest([
+                    "grant_type": "refresh_token",
+                    "refresh_token": current.refreshToken
+                ])
+                tokens = newTokens
+                persist()
+                NetworkDebugLog.shared.record("OAUTH token refresh succeeded")
+                return newTokens
+            } catch {
+                NetworkDebugLog.shared.record("OAUTH token refresh failed: \(error.localizedDescription)")
+                throw error
+            }
+        }
+        refreshTask = task
+        defer { refreshTask = nil }
+        return try await task.value
     }
 
     func logout() {
+        refreshTask?.cancel()
+        refreshTask = nil
         tokens = nil
         KeychainStore.delete(account: Self.tokenAccount)
     }
@@ -110,12 +133,44 @@ final class StellantisAuth {
         components.queryItems = params.map { URLQueryItem(name: $0.key, value: $0.value) }
         request.httpBody = components.percentEncodedQuery?.data(using: .utf8)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? -1,
-                                String(data: data, encoding: .utf8) ?? "")
+        let endpoint = NetworkDebugLog.endpoint(AppConfig.brand.tokenURL)
+        NetworkDebugLog.shared.record("POST \(endpoint)")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            NetworkDebugLog.shared.record("POST \(endpoint) → \(error.localizedDescription)")
+            throw error
         }
-        return try JSONDecoder().decode(OAuthTokens.self, from: data)
+        guard let http = response as? HTTPURLResponse else {
+            NetworkDebugLog.shared.record("POST \(endpoint) → invalid response")
+            throw APIError.invalidResponse
+        }
+        NetworkDebugLog.shared.record("POST \(endpoint) → HTTP \(http.statusCode)")
+        guard (200..<300).contains(http.statusCode) else {
+            let summary = NetworkDebugLog.bodySummary(data)
+            NetworkDebugLog.shared.record("AUTH ERROR body: \(summary)")
+            if isInvalidGrant(http.statusCode, data) {
+                tokens = nil
+                KeychainStore.delete(account: Self.tokenAccount)
+                throw StellantisAuthError.sessionExpired
+            }
+            throw APIError.http(http.statusCode, summary)
+        }
+        do {
+            return try JSONDecoder().decode(OAuthTokens.self, from: data)
+        } catch {
+            NetworkDebugLog.shared.record("AUTH DECODING ERROR: \(error.localizedDescription)")
+            throw APIError.decoding(error)
+        }
+    }
+
+    private func isInvalidGrant(_ statusCode: Int, _ data: Data) -> Bool {
+        guard statusCode == 400,
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let error = object["error"] as? String else { return false }
+        return error == "invalid_grant"
     }
 
     private func persist() {

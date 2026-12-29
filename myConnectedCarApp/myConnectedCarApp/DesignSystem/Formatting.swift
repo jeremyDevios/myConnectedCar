@@ -72,11 +72,13 @@ enum Formatting {
 
     static func relativeTime(_ date: Date?) -> String {
         guard let date else { return "—" }
-        let seconds = Int(Date().timeIntervalSince(date))
+        // Garde-fou : une horloge légèrement en avance ne doit pas afficher de valeur négative.
+        let seconds = max(0, Int(Date().timeIntervalSince(date)))
         if seconds < 60 { return "à l'instant" }
         let minutes = seconds / 60
         if minutes < 60 { return "il y a \(minutes) min" }
         let hours = minutes / 60
-        return "il y a \(hours) h"
+        if hours < 24 { return "il y a \(hours) h" }
+        return "il y a \(hours / 24) j"
     }
 }

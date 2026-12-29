@@ -1,5 +1,26 @@
 import Foundation
 import Observation
+#if canImport(WidgetKit)
+import WidgetKit
+#endif
+
+enum DashboardError: LocalizedError {
+    case noVehicle
+
+    var errorDescription: String? {
+        switch self {
+        case .noVehicle:
+            return String(localized: "Aucun véhicule associé à ce compte.")
+        }
+    }
+}
+
+enum DashboardSyncState: Equatable {
+    case idle
+    case loading
+    case success(Date)
+    case failure(String)
+}
 
 /// État de l'app : authentification + données véhicule exposées aux vues.
 @MainActor
@@ -7,6 +28,9 @@ import Observation
 final class DashboardModel {
     private(set) var isAuthenticated: Bool
     private(set) var isLoading = false
+    private(set) var syncState: DashboardSyncState = .idle
+    private(set) var lastSyncAttemptAt: Date?
+    private(set) var secondaryWarnings: [String] = []
 
     private(set) var vehicleID: String?
     private(set) var vehicleName: String?
@@ -47,7 +71,8 @@ final class DashboardModel {
     private(set) var activeAlertsCount: Int?
     private(set) var latitude: Double?
     private(set) var longitude: Double?
-    private(set) var lastFetchedAt: Date?
+    /// Date à laquelle le véhicule a réellement remonté son statut (vérité du « Mis à jour »).
+    private(set) var lastReportedAt: Date?
 
     /// Incrémenté à chaque récupération réussie → redéclenche l'animation des jauges.
     private(set) var refreshCount = 0
@@ -56,6 +81,8 @@ final class DashboardModel {
 
     init() {
         isAuthenticated = StellantisAuth.shared.isAuthenticated
+        // Restaure la dernière date de remontée connue, affichée avant le 1er fetch.
+        lastReportedAt = WidgetSnapshotStore.read()?.lastReportedAt
     }
 
     var socProgress: Double {
@@ -120,24 +147,43 @@ final class DashboardModel {
     }
 
     func login() async {
+        guard !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
         do {
             try await StellantisAuth.shared.authenticate()
             isAuthenticated = true
+            isLoading = false
+            syncState = .idle
+            errorMessage = nil
             await load()
         } catch {
-            errorMessage = error.localizedDescription
+            isAuthenticated = StellantisAuth.shared.isAuthenticated
+            failSync(error, context: "Connexion")
         }
     }
 
     func load() async {
+        guard !isLoading else {
+            NetworkDebugLog.shared.record("REFRESH ignored: another refresh is already running")
+            return
+        }
+
         isLoading = true
-        defer { isLoading = false }
+        syncState = .loading
+        lastSyncAttemptAt = Date()
+        errorMessage = nil
+        secondaryWarnings = []
+        NetworkDebugLog.shared.record("REFRESH started")
+        defer {
+            isLoading = false
+            NetworkDebugLog.shared.record("REFRESH finished: \(syncState)")
+        }
+
         do {
             let vehicles = try await StellantisClient.shared.vehicles()
             guard let vehicle = vehicles.first else {
-                errorMessage = "Aucun véhicule associé à ce compte."
+                failSync(DashboardError.noVehicle, context: "Véhicules")
                 return
             }
             vehicleID = vehicle.id
@@ -148,60 +194,181 @@ final class DashboardModel {
             pictureURL = vehicle.pictures?.first.flatMap { URL(string: $0) }
 
             let status = try await StellantisClient.shared.status(vehicleID: vehicle.id)
-            stateOfCharge = status.stateOfCharge
-            electricRange = status.electricRangeKm
-            fuelLevel = status.fuelLevel
-            fuelRange = status.fuelRangeKm
-            totalRange = status.totalAutonomyKm
-            chargingStatus = status.charging?.status
-            isPlugged = status.charging?.plugged
-            remainingChargeSeconds = status.charging?.remainingSeconds
-            chargingRate = status.charging?.chargingRate
-            chargingMode = status.charging?.chargingMode
-            batteryHealthCapacity = status.batteryHealth?.capacity
-            outsideTemperature = status.outsideTemperature
-            mileage = status.mileageKm
-            isPreconditioningActive = status.isPreconditioningActive
-            serviceBatteryVoltage = status.serviceBatteryVoltage
-            chargingLimitPercent = status.chargingLimitPercent
-            isLocked = status.isLocked
-            areDoorsClosed = status.areDoorsClosed
-            isAlarmActive = status.isAlarmActive
-            isEngineOn = status.isEngineOn
-            totalFuelConsumedLiters = status.totalFuelConsumedLiters
-            instantFuelConsumption = status.instantFuelConsumption
-            if let c = status.coordinate {
-                latitude = c.latitude
-                longitude = c.longitude
-            }
+            apply(status)
 
-            // Données secondaires, tolérantes aux erreurs.
-            if let m = try? await StellantisClient.shared.maintenance(vehicleID: vehicle.id) {
-                mileageBeforeMaintenance = m.mileageBeforeMaintenance
-                daysBeforeMaintenance = m.daysBeforeMaintenance
-            }
-            if let trips = try? await StellantisClient.shared.recentTrips(vehicleID: vehicle.id) {
-                let sorted = trips.sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }
-                if let t = sorted.first {
-                    lastTripDistance = t.distance
-                    lastTripDuration = t.duration
-                    lastTripAvgSpeed = t.kinetic?.avgSpeed.map { $0 * 3.6 }
-                    lastTripConsumption = t.energyConsumptions?.first(where: { $0.type == "Electric" })?.avgConsumption
-                    lastTripFuelConsumption = t.energyConsumptions?.first(where: { $0.type == "Fuel" })?.avgConsumption
-                }
-            }
-            if let a = try? await StellantisClient.shared.alerts(vehicleID: vehicle.id) {
-                activeAlertsCount = a.filter { $0.active == true }.count
-            }
-            if let c = try? await StellantisClient.shared.customerID() {
-                customerID = c
-            }
+            try await loadSecondaryData(vehicleID: vehicle.id)
 
             refreshCount += 1
-            lastFetchedAt = Date()
             errorMessage = nil
+            syncState = .success(Date())
+            publishWidgetSnapshot()
+        } catch is CancellationError {
+            syncState = .failure("Actualisation annulée.")
+            NetworkDebugLog.shared.record("REFRESH cancelled")
         } catch {
-            errorMessage = error.localizedDescription
+            failSync(error, context: "Actualisation")
+        }
+    }
+
+    private func loadSecondaryData(vehicleID: String) async throws {
+        async let maintenance = StellantisClient.shared.maintenance(vehicleID: vehicleID)
+        async let trips = StellantisClient.shared.recentTrips(vehicleID: vehicleID)
+        async let alerts = StellantisClient.shared.alerts(vehicleID: vehicleID)
+        async let customer = StellantisClient.shared.customerID()
+
+        do {
+            let value = try await maintenance
+            mileageBeforeMaintenance = value.mileageBeforeMaintenance
+            daysBeforeMaintenance = value.daysBeforeMaintenance
+        } catch {
+            try recordSecondaryWarning("Entretien", error)
+        }
+
+        do {
+            let values = try await trips
+            let latest = values.sorted {
+                ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast)
+            }.first
+            if let latest {
+                lastTripDistance = latest.distance
+                lastTripDuration = latest.duration
+                lastTripAvgSpeed = latest.kinetic?.avgSpeed.map { $0 * 3.6 }
+                lastTripConsumption = latest.energyConsumptions?.first { $0.type == "Electric" }?.avgConsumption
+                lastTripFuelConsumption = latest.energyConsumptions?.first { $0.type == "Fuel" }?.avgConsumption
+            }
+        } catch {
+            try recordSecondaryWarning("Trajets", error)
+        }
+
+        do {
+            activeAlertsCount = try await alerts.filter { $0.active == true }.count
+        } catch {
+            try recordSecondaryWarning("Alertes", error)
+        }
+
+        do {
+            customerID = try await customer
+        } catch {
+            try recordSecondaryWarning("Commandes à distance", error)
+        }
+    }
+
+    private func recordSecondaryWarning(_ context: String, _ error: Error) throws {
+        if error is CancellationError || isSessionExpired(error) {
+            throw error
+        }
+        let description = error.localizedDescription
+        secondaryWarnings.append("\(context) : \(description)")
+        NetworkDebugLog.shared.record("WARNING \(context): \(description)")
+    }
+
+    private func failSync(_ error: Error, context: String) {
+        let description = error.localizedDescription
+        errorMessage = description
+        syncState = .failure(description)
+        if isSessionExpired(error) {
+            StellantisAuth.shared.logout()
+            isAuthenticated = false
+        }
+        NetworkDebugLog.shared.record("ERROR \(context): \(description)")
+    }
+
+    private func isSessionExpired(_ error: Error) -> Bool {
+        if case StellantisAuthError.sessionExpired = error { return true }
+        if case StellantisAuthError.missingRefreshToken = error { return true }
+        return false
+    }
+
+    /// Applique un statut véhicule aux propriétés exposées (utilisé par `load` et le refresh widget).
+    private func apply(_ status: VehicleStatus) {
+        lastReportedAt = status.reportedAt
+        stateOfCharge = status.stateOfCharge
+        electricRange = status.electricRangeKm
+        fuelLevel = status.fuelLevel
+        fuelRange = status.fuelRangeKm
+        totalRange = status.totalAutonomyKm
+        chargingStatus = status.charging?.status
+        isPlugged = status.charging?.plugged
+        remainingChargeSeconds = status.charging?.remainingSeconds
+        chargingRate = status.charging?.chargingRate
+        chargingMode = status.charging?.chargingMode
+        batteryHealthCapacity = status.batteryHealth?.capacity
+        outsideTemperature = status.outsideTemperature
+        mileage = status.mileageKm
+        isPreconditioningActive = status.isPreconditioningActive
+        serviceBatteryVoltage = status.serviceBatteryVoltage
+        chargingLimitPercent = status.chargingLimitPercent
+        isLocked = status.isLocked
+        areDoorsClosed = status.areDoorsClosed
+        isAlarmActive = status.isAlarmActive
+        isEngineOn = status.isEngineOn
+        totalFuelConsumedLiters = status.totalFuelConsumedLiters
+        instantFuelConsumption = status.instantFuelConsumption
+        if let c = status.coordinate {
+            latitude = c.latitude
+            longitude = c.longitude
+        }
+    }
+
+    /// Instantané minimal partagé avec le widget.
+    private var widgetSnapshot: WidgetSnapshot {
+        WidgetSnapshot(
+            vehicleName: vehicleName,
+            stateOfCharge: stateOfCharge,
+            electricRangeKm: electricRange,
+            fuelLevel: fuelLevel,
+            fuelRangeKm: fuelRange,
+            totalRangeKm: totalRange,
+            chargingStatusRaw: chargingStatus?.rawValue,
+            isPlugged: isPlugged,
+            remainingChargeSeconds: remainingChargeSeconds,
+            chargingRateKmH: chargingRate,
+            lastReportedAt: lastReportedAt
+        )
+    }
+
+    /// Identifiant du widget (à garder en phase avec `VehicleStatusWidget.kind`).
+    private static let widgetKind = "VehicleStatusWidget"
+
+    /// Écrit l'instantané partagé puis demande au widget de recharger sa timeline.
+    private func publishWidgetSnapshot() {
+        WidgetSnapshotStore.write(widgetSnapshot)
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        #endif
+    }
+
+    /// Rafraîchissement léger (véhicule + statut) pour le widget en arrière-plan.
+    /// N'échoue jamais bruyamment : en cas d'erreur, l'instantané précédent est conservé.
+    func refreshStatusForWidget() async {
+        guard StellantisAuth.shared.isAuthenticated, !isLoading else { return }
+        isLoading = true
+        defer { isLoading = false }
+        NetworkDebugLog.shared.record("BACKGROUND REFRESH started")
+        do {
+            let vehicles = try await StellantisClient.shared.vehicles()
+            guard let vehicle = vehicles.first else {
+                NetworkDebugLog.shared.record("BACKGROUND REFRESH: no vehicle")
+                return
+            }
+            if vehicleID == nil {
+                vehicleID = vehicle.id
+                vehicleName = vehicle.displayName
+                brand = vehicle.brand
+                model = vehicle.modelName
+                vin = vehicle.vin
+                pictureURL = vehicle.pictures?.first.flatMap { URL(string: $0) }
+            }
+            let status = try await StellantisClient.shared.status(vehicleID: vehicle.id)
+            apply(status)
+            refreshCount += 1
+            lastSyncAttemptAt = Date()
+            syncState = .success(Date())
+            errorMessage = nil
+            publishWidgetSnapshot()
+        } catch {
+            lastSyncAttemptAt = Date()
+            failSync(error, context: "Arrière-plan")
         }
     }
 
@@ -248,7 +415,11 @@ final class DashboardModel {
         latitude = nil
         longitude = nil
         refreshCount = 0
-        lastFetchedAt = nil
+        lastReportedAt = nil
+        lastSyncAttemptAt = nil
+        syncState = .idle
+        secondaryWarnings = []
         errorMessage = nil
+        WidgetSnapshotStore.clear()
     }
 }

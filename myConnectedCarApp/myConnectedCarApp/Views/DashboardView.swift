@@ -4,6 +4,7 @@ import SwiftUI
 /// verrouillage, dernier trajet, alertes, position.
 struct DashboardView: View {
     @Bindable var model: DashboardModel
+    @SwiftUI.Environment(\.scenePhase) private var scenePhase
     @State private var climate = ClimateModel(isActive: false)
     @State private var showClimateActivation = false
 
@@ -13,7 +14,12 @@ struct DashboardView: View {
 
             ScrollView {
                 VStack(spacing: 12) {
-                    header
+                    SyncStatusView(
+                        state: model.syncState,
+                        lastAttempt: model.lastSyncAttemptAt,
+                        reportedAt: model.lastReportedAt,
+                        warnings: model.secondaryWarnings
+                    )
 
                     vehicleHero
 
@@ -46,6 +52,13 @@ struct DashboardView: View {
                             .multilineTextAlignment(.center)
                     }
 
+                    DebugLogView(log: NetworkDebugLog.shared.text) {
+                        NetworkDebugLog.shared.clear()
+                    }
+                    DebugLogView("Debug InWebo", log: climate.debugLog) {
+                        climate.clearDebug()
+                    }
+
                     infoGrid
                     maintenanceRow
                     lastTripRow
@@ -70,6 +83,7 @@ struct DashboardView: View {
                         .symbolEffect(.rotate, value: model.isLoading)
                 }
                 .disabled(model.isLoading)
+                .accessibilityLabel(model.isLoading ? "Actualisation en cours" : "Actualiser")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -89,6 +103,11 @@ struct DashboardView: View {
             ClimateActivationView(climate: climate)
                 .presentationDetents([.medium])
         }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task { await model.load() }
+            }
+        }
     }
 
     // MARK: - Fond
@@ -105,12 +124,6 @@ struct DashboardView: View {
     }
 
     // MARK: - Sections
-
-    private var header: some View {
-        Text(model.lastFetchedAt.map { "Mis à jour \(Formatting.relativeTime($0))" } ?? " ")
-            .font(.caption)
-            .foregroundStyle(Theme.textSecondary)
-    }
 
     /// Marque → modèle → véhicule (photo API / 3D) avec halo + cercle au sol.
     private var vehicleHero: some View {

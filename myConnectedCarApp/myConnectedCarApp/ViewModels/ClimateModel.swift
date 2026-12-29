@@ -12,6 +12,16 @@ final class ClimateModel {
 
     var isActivated: Bool { InWeboOTP.shared.isActivated }
 
+    /// Journal brut des échanges InWebo (débug).
+    var debugLog: String { InWeboOTP.shared.debugLog }
+
+    func clearDebug() { InWeboOTP.shared.clearDebugLog() }
+
+    func resetOTP() {
+        InWeboOTP.shared.reset()
+        message = "État OTP réinitialisé. Attendez ~24 h avant de réactiver."
+    }
+
     init(isActive: Bool?) {
         self.isActive = isActive ?? false
     }

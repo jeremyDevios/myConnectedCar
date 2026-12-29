@@ -60,6 +60,20 @@ struct ClimateActivationView: View {
                             .multilineTextAlignment(.center)
                     }
 
+                    DebugLogView("Debug InWebo", log: climate.debugLog) {
+                        climate.clearDebug()
+                    }
+
+                    Button(role: .destructive) {
+                        climate.resetOTP()
+                        smsCode = ""
+                        pin = ""
+                    } label: {
+                        Label("Réinitialiser l'état OTP", systemImage: "arrow.counterclockwise")
+                            .font(.footnote)
+                    }
+                    .buttonStyle(.bordered)
+
                     Spacer()
                 }
                 .padding(24)

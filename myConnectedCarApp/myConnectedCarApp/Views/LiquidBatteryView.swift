@@ -11,13 +11,22 @@ struct LiquidTankView: View {
     var isCharging = false     // bulles animées (charge électrique réelle)
     var cornerRadius: CGFloat = 12
 
-    @State private var targetLevel: Double = 0
+    @State private var targetLevel: Double
     @State private var fillStartedAt: Date?
 
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     private var charging: Bool { isCharging && !reduceMotion }
     private let fillDuration: TimeInterval = 1.4
+
+    init(level: Double, color: Color, showsTerminal: Bool = false, isCharging: Bool = false, cornerRadius: CGFloat = 12) {
+        self.level = level
+        self.color = color
+        self.showsTerminal = showsTerminal
+        self.isCharging = isCharging
+        self.cornerRadius = cornerRadius
+        _targetLevel = State(initialValue: min(max(level, 0), 1))
+    }
 
     var body: some View {
         TimelineView(.animation) { context in
@@ -60,8 +69,11 @@ struct LiquidTankView: View {
                 )
             }
         }
-        .onAppear { restart(to: level) }
-        .onChange(of: level) { _, newValue in restart(to: newValue) }
+        .onChange(of: level) { oldValue, newValue in
+            if oldValue != newValue {
+                restart(to: newValue)
+            }
+        }
     }
 
     /// Niveau affiché à l'instant `date` : interpolé de 0 vers `targetLevel`
