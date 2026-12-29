@@ -35,10 +35,10 @@ L'application se connecte à votre compte Citroën et affiche les informations d
 
 ## Rendu
 
-![Widget](*Screenshots/widget.png)
+![Widget](myConnectedCarApp/myConnectedCarApp/Resources/Screenshots/widget.png)
 
-![Trajets](*Screenshots/trips.png)
+![Trajets](myConnectedCarApp/myConnectedCarApp/Resources/Screenshots/trips.png)
 
-![Détails](*Screenshots/details.png)
+![Détails](myConnectedCarApp/myConnectedCarApp/Resources/Screenshots/details.png)
 
-![Tableau de bord](*Screenshots/dashboard.png)
+![Tableau de bord](myConnectedCarApp/myConnectedCarApp/Resources/Screenshots/dashboard.png)
