@@ -30,8 +30,10 @@ final class RemoteCommandClient {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw APIError.http((response as? HTTPURLResponse)?.statusCode ?? -1,
-                                String(data: data, encoding: .utf8) ?? "")
+            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let summary = NetworkDebugLog.bodySummary(data)
+            NetworkDebugLog.shared.record("REMOTE TOKEN → HTTP \(code) \(summary)")
+            throw APIError.http(code, summary)
         }
         struct TokenResponse: Decodable { let accessToken: String }
         return try JSONDecoder().decode(TokenResponse.self, from: data).accessToken
@@ -67,39 +69,71 @@ final class RemoteCommandClient {
     ]
 }
 
-/// Client MQTT 3.1.1 minimal (TLS) : CONNECT + PUBLISH d'une commande.
+nonisolated enum MQTTError: LocalizedError {
+    case timeout
+    case refused(UInt8)
+    case invalidResponse
+
+    var errorDescription: String? {
+        switch self {
+        case .timeout: return String(localized: "Le véhicule n'est pas joignable pour le moment.")
+        case .refused(let code): return String(localized: "Commande refusée par le serveur (\(Int(code))).")
+        case .invalidResponse: return String(localized: "Réponse inattendue du serveur.")
+        }
+    }
+}
+
+/// Client MQTT 3.1.1 minimal (TLS) : CONNECT → CONNACK → PUBLISH (QoS 0) → DISCONNECT.
+/// QoS 0 : la réussite signifie « commande transmise au serveur », pas « exécutée par le véhicule ».
 nonisolated enum MQTTClient {
     static func publish(host: String, port: UInt16, username: String, password: String,
-                        topic: String, payload: String) async throws {
-        let parameters = NWParameters(tls: NWProtocolTLS.Options())
-        let connection = NWConnection(host: NWEndpoint.Host(host),
-                                      port: NWEndpoint.Port(rawValue: port)!,
-                                      using: parameters)
+                        topic: String, payload: String, timeout: Double = 15) async throws {
+        guard let endpointPort = NWEndpoint.Port(rawValue: port) else { throw MQTTError.invalidResponse }
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: endpointPort,
+                                      using: NWParameters(tls: NWProtocolTLS.Options()))
+        // File série : tous les rappels s'y exécutent, `isFinished` n'a donc pas d'accès concurrent.
+        let queue = DispatchQueue(label: "app.vizualy.myConnectedCarApp.mqtt")
 
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            nonisolated(unsafe) var isFinished = false
+            // Une continuation ne doit être reprise qu'une fois, quel que soit l'ordre des rappels.
+            let finish: @Sendable (Result<Void, Error>) -> Void = { result in
+                guard !isFinished else { return }
+                isFinished = true
+                connection.stateUpdateHandler = nil
+                connection.cancel()
+                continuation.resume(with: result)
+            }
+
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
                     let connect = connectPacket(clientID: "myCar-\(UUID().uuidString.prefix(8))",
                                                 username: username, password: password)
-                    connection.send(content: connect, completion: .contentProcessed { _ in
-                        // On envoie PUBLISH juste après CONNECT (QoS 0, fire-and-forget).
-                        connection.send(content: publishPacket(topic: topic, payload: payload),
-                                        completion: .contentProcessed { _ in
-                            connection.cancel()
-                            continuation.resume()
-                        })
+                    connection.send(content: connect, completion: .contentProcessed { error in
+                        if let error { finish(.failure(error)) }
                     })
+                    // CONNACK : 0x20 0x02 <session> <code retour, 0 = accepté>.
+                    connection.receive(minimumIncompleteLength: 4, maximumLength: 4) { data, _, _, error in
+                        if let error { return finish(.failure(error)) }
+                        guard let data, data.count == 4, data[data.startIndex] == 0x20 else {
+                            return finish(.failure(MQTTError.invalidResponse))
+                        }
+                        let code = data[data.startIndex + 3]
+                        guard code == 0 else { return finish(.failure(MQTTError.refused(code))) }
+                        let message = publishPacket(topic: topic, payload: payload) + Data([0xE0, 0x00])
+                        connection.send(content: message, completion: .contentProcessed { error in
+                            finish(error.map { .failure($0) } ?? .success(()))
+                        })
+                    }
                 case .failed(let error):
-                    connection.cancel()
-                    continuation.resume(throwing: error)
-                case .cancelled:
-                    break
+                    finish(.failure(error))
                 default:
                     break
                 }
             }
-            connection.start(queue: .global())
+            connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) { finish(.failure(MQTTError.timeout)) }
         }
     }
 

@@ -260,7 +260,7 @@ final class InWeboOTP {
     private var challenge = ""
     private var defi = ""
     private(set) var isActivated = false
-    /// Journal brut des échanges avec le serveur InWebo (débug).
+    /// Journal expurgé des échanges avec le serveur InWebo (débug).
     private(set) var debugLog = ""
 
     private init() {
@@ -357,8 +357,6 @@ final class InWeboOTP {
         let (data, _) = try await URLSession.shared.data(for: req)
         let text = String(data: data, encoding: .utf8) ?? ""
         debugLog += "\n━━━ \(params["action"] ?? "?") (mode=\(params["mode"] ?? "?")) ━━━\n"
-        debugLog += "URL: \(components.url?.absoluteString ?? "")\n"
-        debugLog += "Réponse:\n\(text)\n"
         let body = text.contains("?>") ? String(text[text.range(of: "?>")!.upperBound...]) : text
         // Parse XML minimal : extrait les balises simples.
         var result: [String: Any] = [:]
@@ -372,6 +370,9 @@ final class InWeboOTP {
             let value = String(body[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
             result[key] = value
         }
+        // Ni URL ni valeurs : elles contiennent le code SMS, des dérivés du PIN et les clés OTP.
+        debugLog += "Statut : \(result["err"] ?? "inconnu")\n"
+        debugLog += "Champs reçus : \(result.keys.sorted().joined(separator: ", "))\n"
         return result
     }
 
@@ -409,7 +410,7 @@ final class InWeboOTP {
         ])
         guard setup["err"] as? String == "OK", let kiw = setup["Kiw"] as? String,
               let kfactValue = setup["Kfact"] as? String else {
-            throw APIError.http(-1, "Réponse d'activation InWebo invalide (err=\(setup["err"] as? String ?? "inconnu"), réponse=\(setup))")
+            throw APIError.message("Réponse d'activation InWebo invalide (err=\(setup["err"] as? String ?? "inconnu"))")
         }
         kfact = kfactValue
         let decodedKiw = decodeOAEP(kiw, modulusHex: kfact)
@@ -417,7 +418,7 @@ final class InWeboOTP {
         let kma = generateKMA(pin)
         guard let kmaEnc = oaepEncrypt(hexToData(kma), modulusHex: decodedKiw),
               let pinEnc = oaepEncrypt(Data(pin.utf8), modulusHex: decodedKiw) else {
-            throw APIError.http(-1, "Chiffrement OAEP impossible")
+            throw APIError.message("Chiffrement OAEP impossible")
         }
         var finalizeParams: [String: String] = [
             "action": "ActionFinalize", "mode": "activate", "id": iwid,
@@ -430,7 +431,7 @@ final class InWeboOTP {
         finalizeParams.merge(rValues(synchro: false)) { (_, new) in new }
         let finalize = try await request(finalizeParams)
         guard finalize["err"] as? String == "OK" else {
-            throw APIError.http(-1, "Finalisation de l'activation InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"), réponse=\(finalize))")
+            throw APIError.message("Finalisation de l'activation InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"))")
         }
         synchro(finalize)
         if let msN = finalize["ms_n"] as? String, msN == "1" {
@@ -448,7 +449,7 @@ final class InWeboOTP {
             "macid": macid, "sid": iwsecid
         ])
         guard setup["err"] as? String == "OK", let ch = setup["challenge"] as? String else {
-            throw APIError.http(-1, "Challenge OTP InWebo invalide")
+            throw APIError.message("Challenge OTP InWebo invalide")
         }
         challenge = ch
 
@@ -461,7 +462,7 @@ final class InWeboOTP {
         finalizeParams.merge(rValues(synchro: false)) { (_, new) in new }
         let finalize = try await request(finalizeParams)
         guard finalize["err"] as? String == "OK", let d = finalize["defi"] as? String else {
-            throw APIError.http(-1, "Finalisation OTP InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"), réponse=\(finalize))")
+            throw APIError.message("Finalisation OTP InWebo échouée (err=\(finalize["err"] as? String ?? "inconnu"))")
         }
         defi = d
 
@@ -513,18 +514,18 @@ final class InWeboOTP {
               let msID = activationResponse["ms_id"] as? String,
               let sid = activationResponse["s_id"] as? String,
               let challengeValue = activationResponse["challenge"] as? String else {
-            throw APIError.http(-1, "Réponse ms_n InWebo incomplète")
+            throw APIError.message("Réponse ms_n InWebo incomplète")
         }
         challenge = challengeValue
         let modulus = decodeOAEP(msKey, modulusHex: kfact)
         var randomBytes = Data(count: 16)
         for i in 0..<16 { randomBytes[i] = UInt8.random(in: 0...255) }
         guard let msVal = oaepEncrypt(randomBytes, modulusHex: modulus) else {
-            throw APIError.http(-1, "Chiffrement ms_n OAEP impossible")
+            throw APIError.message("Chiffrement ms_n OAEP impossible")
         }
         let kmaKey = hexToData(generateKMA(codepin))
         guard let secVal = AESECB.crypt(randomBytes, key: kmaKey, encrypt: true) else {
-            throw APIError.http(-1, "Chiffrement ms_n AES impossible")
+            throw APIError.message("Chiffrement ms_n AES impossible")
         }
         iwsecval = dataToHex(secVal)
         iwsecid = sid
@@ -537,7 +538,7 @@ final class InWeboOTP {
         params.merge(rValues(synchro: true)) { (_, new) in new }
         let xml = try await request(params)
         guard xml["err"] as? String == "OK" else {
-            throw APIError.http(-1, "Finalisation ms_n InWebo échouée (err=\(xml["err"] as? String ?? "inconnu"), réponse=\(xml))")
+            throw APIError.message("Finalisation ms_n InWebo échouée (err=\(xml["err"] as? String ?? "inconnu"))")
         }
         synchro(xml)
     }

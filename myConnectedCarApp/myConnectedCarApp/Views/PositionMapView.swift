@@ -17,8 +17,8 @@ struct PositionMapView: View {
         ))) {
             Marker("Véhicule", coordinate: coordinate)
         }
-        .frame(height: 170)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .frame(height: 190)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         .allowsHitTesting(false)
         .id("\(latitude),\(longitude)")
     }

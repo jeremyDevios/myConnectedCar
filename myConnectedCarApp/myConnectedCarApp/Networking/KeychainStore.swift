@@ -7,7 +7,9 @@ enum KeychainStore {
     static let service = "app.vizualy.myConnectedCarApp"
 
     @discardableResult
-    static func save<T: Encodable>(_ value: T, account: String) -> Bool {
+    /// - Parameter availableInBackground: lisible écran verrouillé (après le premier
+    ///   déverrouillage), indispensable à la synchronisation en arrière-plan.
+    static func save<T: Encodable>(_ value: T, account: String, availableInBackground: Bool = false) -> Bool {
         guard let data = try? JSONEncoder().encode(value) else { return false }
 
         let baseQuery: [String: Any] = [
@@ -16,10 +18,17 @@ enum KeychainStore {
             kSecAttrAccount as String: account
         ]
 
-        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        let accessible = availableInBackground
+            ? kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            : kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: accessible
+        ]
+
+        let updateStatus = SecItemUpdate(baseQuery as CFDictionary, attributes as CFDictionary)
         if updateStatus == errSecItemNotFound {
-            var addQuery = baseQuery
-            addQuery[kSecValueData as String] = data
+            let addQuery = baseQuery.merging(attributes) { _, new in new }
             return SecItemAdd(addQuery as CFDictionary, nil) == errSecSuccess
         }
         return updateStatus == errSecSuccess

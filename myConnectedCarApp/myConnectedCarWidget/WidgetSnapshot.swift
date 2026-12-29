@@ -28,6 +28,11 @@ struct WidgetSnapshot: Codable, Equatable {
     var socPercent: Int { Int((stateOfCharge ?? 0).rounded()) }
     var fuelPercent: Int { Int((fuelLevel ?? 0).rounded()) }
     var isCharging: Bool { chargingStatusRaw == "InProgress" }
+    /// La durée restante est relative à la remontée du véhicule, pas à l'affichage.
+    var chargeEndDate: Date? {
+        guard let lastReportedAt, let remainingChargeSeconds, remainingChargeSeconds > 0 else { return nil }
+        return lastReportedAt.addingTimeInterval(remainingChargeSeconds)
+    }
 
     var chargeStatusLabel: String {
         if isCharging { return "En charge" }

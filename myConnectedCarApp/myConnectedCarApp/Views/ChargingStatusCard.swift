@@ -22,8 +22,7 @@ struct ChargingStatusCard: View {
                     .symbolEffect(.variableColor.iterative.reversing,
                                   options: .repeating,
                                   isActive: isCharging && !reduceMotion)
-                    .frame(width: 46, height: 46)
-                    .background(Circle().fill(iconTint.opacity(0.16)))
+                    .frame(width: 28)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
@@ -42,7 +41,7 @@ struct ChargingStatusCard: View {
                         Text(Formatting.duration(remainingSeconds))
                             .font(.headline)
                             .monospacedDigit()
-                        Text("restant")
+                        Text("fin vers \(Date().addingTimeInterval(remainingSeconds).formatted(date: .omitted, time: .shortened))")
                             .font(.caption2)
                             .foregroundStyle(Theme.textSecondary)
                     }
@@ -57,7 +56,7 @@ struct ChargingStatusCard: View {
         case .finished: return "Charge terminée"
         case .stopped: return "Charge en pause"
         case .failure: return "Erreur de charge"
-        case .disconnected: return isPlugged == true ? "Branché" : "Débranché"
+        case .disconnected, .unknown: return isPlugged == true ? "Branché" : "Débranché"
         case nil: return isPlugged == true ? "Branché" : "Sans charge"
         }
     }
@@ -66,7 +65,7 @@ struct ChargingStatusCard: View {
         guard isCharging else { return nil }
         var parts: [String] = []
         if let mode, mode != "No", !mode.isEmpty {
-            parts.append(mode == "Quick" ? "Charge rapide" : "Charge lente")
+            parts.append(mode == "Quick" ? "Rapide" : "Lente")
         }
         if let rate, rate > 0 {
             parts.append("+\(rate) km/h")

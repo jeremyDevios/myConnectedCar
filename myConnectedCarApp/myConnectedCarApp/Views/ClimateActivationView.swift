@@ -1,88 +1,70 @@
 import SwiftUI
 
-/// Écran d'activation OTP (SMS + PIN) pour la clim à distance — une seule fois.
+/// Écran d'activation OTP (SMS + PIN) pour la clim à distance, une seule fois.
 struct ClimateActivationView: View {
     @Bindable var climate: ClimateModel
     @SwiftUI.Environment(\.dismiss) private var dismiss: DismissAction
 
     @State private var smsCode = ""
     @State private var pin = ""
+    @State private var showsResetConfirmation = false
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                Theme.background.ignoresSafeArea()
-                VStack(spacing: 18) {
-                    Text("Activation de la clim à distance")
-                        .font(.headline)
-                    Text("Une seule fois : demandez un code SMS, puis saisissez-le avec un PIN de votre choix (4 chiffres).")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textSecondary)
-                        .multilineTextAlignment(.center)
-
-                    Button {
+            Form {
+                Section {
+                    Button(climate.isRequestingSMS ? "Envoi…" : "Recevoir un code par SMS") {
                         Task { await climate.requestSMS() }
-                    } label: {
-                        Text(climate.isRequestingSMS ? "Envoi…" : "Demander un code SMS")
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
                     }
-                    .buttonStyle(.borderedProminent)
                     .disabled(climate.isRequestingSMS)
+                } footer: {
+                    Text("À faire une seule fois. Citroën envoie le code au numéro de votre compte.")
+                }
 
-                    TextField("Code SMS reçu", text: $smsCode)
+                Section {
+                    TextField("Code reçu par SMS", text: $smsCode)
                         .textContentType(.oneTimeCode)
                         .keyboardType(.numberPad)
-                        .padding(12)
-                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                    SecureField("PIN (chiffres)", text: $pin)
+                    SecureField("PIN à 4 chiffres", text: $pin)
                         .keyboardType(.numberPad)
-                        .padding(12)
-                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-
-                    Button {
-                        Task { await climate.activate(smsCode: smsCode, pin: pin) }
-                    } label: {
-                        Text("Activer")
-                            .fontWeight(.semibold)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(smsCode.isEmpty || pin.isEmpty)
-
-                    if let message = climate.message {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-
-                    DebugLogView("Debug InWebo", log: climate.debugLog) {
-                        climate.clearDebug()
-                    }
-
-                    Button(role: .destructive) {
-                        climate.resetOTP()
-                        smsCode = ""
-                        pin = ""
-                    } label: {
-                        Label("Réinitialiser l'état OTP", systemImage: "arrow.counterclockwise")
-                            .font(.footnote)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Spacer()
+                        .onChange(of: pin) { _, value in
+                            pin = String(value.filter(\.isNumber).prefix(4))
+                        }
+                } footer: {
+                    if let message = climate.message { Text(message) }
                 }
-                .padding(24)
+
+                Section {
+                    Button(climate.isActivating ? "Activation…" : "Activer") {
+                        Task {
+                            await climate.activate(smsCode: smsCode.trimmingCharacters(in: .whitespaces), pin: pin)
+                            if climate.isActivated { dismiss() }
+                        }
+                    }
+                    .disabled(smsCode.isEmpty || pin.count != 4 || climate.isActivating)
+                }
+
+                Section {
+                    Button("Réinitialiser l'activation", role: .destructive) { showsResetConfirmation = true }
+                        .confirmationDialog("Réinitialiser l'activation ?", isPresented: $showsResetConfirmation,
+                                            titleVisibility: .visible) {
+                            Button("Réinitialiser", role: .destructive) {
+                                climate.resetOTP()
+                                smsCode = ""
+                                pin = ""
+                            }
+                        } message: {
+                            Text("Il faudra attendre environ 24 h avant une nouvelle activation.")
+                        }
+                }
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("Clim à distance")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("OK") { dismiss() }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Fermer", systemImage: "xmark") { dismiss() }
                 }
             }
         }

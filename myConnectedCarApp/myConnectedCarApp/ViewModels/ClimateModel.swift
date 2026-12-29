@@ -8,9 +8,11 @@ final class ClimateModel {
     private(set) var isActive: Bool
     private(set) var isSending = false
     private(set) var isRequestingSMS = false
+    private(set) var isActivating = false
     var message: String?
 
-    var isActivated: Bool { InWeboOTP.shared.isActivated }
+    private var isDemoActivated = false
+    var isActivated: Bool { DemoMode.isEnabled ? isDemoActivated : InWeboOTP.shared.isActivated }
 
     /// Journal brut des échanges InWebo (débug).
     var debugLog: String { InWeboOTP.shared.debugLog }
@@ -35,20 +37,27 @@ final class ClimateModel {
         isRequestingSMS = true
         defer { isRequestingSMS = false }
         do {
-            try await StellantisClient.shared.requestSMSCode()
+            if !DemoMode.isEnabled { try await StellantisClient.shared.requestSMSCode() }
             message = "SMS envoyé. Saisissez le code reçu et choisissez un PIN."
         } catch {
-            message = error.localizedDescription
+            message = error.userMessage
         }
     }
 
     /// Active l'OTP InWebo (une seule fois).
     func activate(smsCode: String, pin: String) async {
+        guard !isActivating else { return }
+        isActivating = true
+        defer { isActivating = false }
         do {
-            try await InWeboOTP.shared.activate(smsCode: smsCode, pin: pin)
-            message = "OTP activé, vous pouvez déclencher la clim."
+            if DemoMode.isEnabled {
+                isDemoActivated = true
+            } else {
+                try await InWeboOTP.shared.activate(smsCode: smsCode, pin: pin)
+            }
+            message = String(localized: "Activation réussie. Vous pouvez lancer la climatisation.")
         } catch {
-            message = error.localizedDescription
+            message = error.userMessage
         }
     }
 
@@ -57,8 +66,14 @@ final class ClimateModel {
         guard !isSending else { return }
         isSending = true
         defer { isSending = false }
+        message = nil
+        if DemoMode.isEnabled { // Aucune commande réelle en démo.
+            try? await Task.sleep(for: .seconds(1))
+            message = String(localized: "Démo : aucune commande envoyée.")
+            return
+        }
         guard let vin, let customerID, !vin.isEmpty, !customerID.isEmpty else {
-            message = "Données véhicule manquantes (vin / customer_id)."
+            message = String(localized: "Informations du véhicule indisponibles. Synchronisez puis réessayez.")
             return
         }
         do {
@@ -66,9 +81,11 @@ final class ClimateModel {
             let remoteToken = try await RemoteCommandClient.shared.remoteAccessToken(otpCode: otp)
             try await RemoteCommandClient.shared.precondition(vin: vin, customerID: customerID,
                                                               remoteToken: remoteToken, activate: !isActive)
-            message = isActive ? "Arrêt de la clim demandé." : "Clim déclenchée."
+            message = isActive
+                ? String(localized: "Demande d'arrêt envoyée au véhicule.")
+                : String(localized: "Demande de climatisation envoyée au véhicule.")
         } catch {
-            message = error.localizedDescription
+            message = error.userMessage
         }
     }
 }

@@ -1,49 +1,50 @@
 import SwiftUI
 
-/// En-tête du dashboard : marque → modèle → véhicule.
-/// La voiture (photo API, ou modèle 3D si `modelURL` est renseigné) est posée
-/// sur un halo orangé et un cercle au sol.
+/// En-tête : nom, état et fraîcheur des données, puis le véhicule posé sur un halo discret.
 struct VehicleHeroView: View {
-    let brand: String?
-    let modelName: String?
+    let name: String?
+    let status: String?
+    let reportedAt: Date?
     let imageURL: URL?
     let modelURL: URL?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // Marque puis modèle
-            VStack(alignment: .leading, spacing: 2) {
-                Text(brand?.uppercased() ?? "—")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.fuel)
-                    .kerning(1.2)
-                Text(modelName ?? " ")
-                    .font(.system(size: 30, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(name ?? String(localized: "Mon véhicule"))
+                .font(.title.weight(.semibold))
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+
+            // Réévalué chaque minute : « il y a 3 min » ne doit pas se figer.
+            TimelineView(.everyMinute) { _ in
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.textSecondary)
             }
 
             car
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: - Véhicule
+    private var subtitle: String {
+        let freshness = reportedAt.map { String(localized: "Données : \(Formatting.relativeTime($0))") }
+        return [status, freshness].compactMap { $0 }.joined(separator: " · ")
+    }
 
     private var car: some View {
         ZStack {
-            // Halo orangé (ombre / lueur)
             Ellipse()
-                .fill(Theme.fuel.opacity(0.22))
-                .blur(radius: 32)
-                .frame(width: 260, height: 100)
-                .offset(y: 30)
-
-            // Voiture : 3D si disponible, sinon photo API.
+                .fill(Theme.textPrimary.opacity(0.10))
+                .frame(width: 280, height: 46)
+                .blur(radius: 26)
+                .offset(y: 66)
             carContent
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 150)
+        .frame(height: 190)
+        .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -51,17 +52,16 @@ struct VehicleHeroView: View {
         if let modelURL {
             CarModelView(modelURL: modelURL, imageURL: imageURL)
         } else if let imageURL {
-            AsyncImage(url: imageURL) { phase in
-                if case .success(let image) = phase {
-                    image
-                        .resizable()
-                        .scaledToFit()
-                        .shadow(color: Theme.fuel.opacity(0.35), radius: 18, x: 0, y: 6)
-                } else {
+            AsyncImage(url: imageURL, transaction: Transaction(animation: .easeOut(duration: 0.4))) { phase in
+                switch phase {
+                case .success(let image):
+                    image.resizable().scaledToFit().transition(.opacity)
+                case .failure:
                     placeholder
+                default:
+                    Color.clear
                 }
             }
-            .frame(height: 135)
         } else {
             placeholder
         }
@@ -69,7 +69,14 @@ struct VehicleHeroView: View {
 
     private var placeholder: some View {
         Image(systemName: "car.side.fill")
-            .font(.system(size: 96, weight: .ultraLight))
-            .foregroundStyle(Theme.textSecondary.opacity(0.55))
+            .font(.system(size: 110, weight: .ultraLight))
+            .foregroundStyle(Theme.textPrimary.opacity(0.35))
     }
+}
+
+#Preview {
+    VehicleHeroView(name: "Citroën C5 Aircross Hybrid", status: "Verrouillé", reportedAt: Date(),
+                    imageURL: nil, modelURL: nil)
+        .padding()
+        .preferredColorScheme(.dark)
 }

@@ -32,10 +32,19 @@ final class StellantisAuth {
     private let presentationContextProvider = PresentationContextProvider()
 
     private init() {
-        tokens = KeychainStore.load(OAuthTokens.self, account: Self.tokenAccount)
+        reloadIfNeeded()
     }
 
     var isAuthenticated: Bool { tokens != nil }
+
+    /// Relit le Keychain si les jetons manquent : un lancement en arrière-plan, écran
+    /// verrouillé, peut avoir échoué à les lire sans que l'utilisateur soit déconnecté.
+    func reloadIfNeeded() {
+        guard tokens == nil else { return }
+        tokens = KeychainStore.load(OAuthTokens.self, account: Self.tokenAccount)
+        // Réécrit les jetons des versions précédentes avec l'accessibilité « arrière-plan ».
+        persist()
+    }
 
     /// URL d'autorisation (page de login Gigya + consentement ForgeRock).
     func authorizeURL() -> URL {
@@ -100,6 +109,7 @@ final class StellantisAuth {
                     "grant_type": "refresh_token",
                     "refresh_token": current.refreshToken
                 ])
+                try Task.checkCancellation() // Déconnexion pendant le renouvellement.
                 tokens = newTokens
                 persist()
                 NetworkDebugLog.shared.record("OAUTH token refresh succeeded")
@@ -175,7 +185,7 @@ final class StellantisAuth {
 
     private func persist() {
         guard let tokens else { return }
-        KeychainStore.save(tokens, account: Self.tokenAccount)
+        KeychainStore.save(tokens, account: Self.tokenAccount, availableInBackground: true)
     }
 }
 

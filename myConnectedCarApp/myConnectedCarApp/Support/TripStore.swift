@@ -15,6 +15,11 @@ enum TripStore {
 
     static func save(_ trips: [Trip], vehicleID: String) {
         guard let data = try? JSONEncoder().encode(trips) else { return }
-        try? data.write(to: cacheURL(vehicleID: vehicleID), options: .atomic)
+        try? data.write(to: cacheURL(vehicleID: vehicleID), options: [.atomic, .completeFileProtection])
+    }
+
+    /// Supprime l'historique local (déconnexion).
+    static func clear(vehicleID: String) {
+        try? FileManager.default.removeItem(at: cacheURL(vehicleID: vehicleID))
     }
 }

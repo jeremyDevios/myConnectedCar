@@ -3,7 +3,7 @@ import Foundation
 /// Client REST de l'API Stellantis Connected Car v4 (lecture seule).
 /// Gère l'en-tête `Bearer` + `x-introspect-realm` et le rafraîchissement sur 401.
 @MainActor
-final class StellantisClient {
+final class StellantisClient: APIClient {
     static let shared = StellantisClient()
     private let session = URLSession.shared
 
@@ -25,7 +25,7 @@ final class StellantisClient {
         return try await get(url)
     }
 
-    func trips(vehicleID: String, since: String? = nil) async throws -> [Trip] {
+    func trips(vehicleID: String, since: String?) async throws -> [Trip] {
         var extra = [URLQueryItem(name: "distance", value: "0.1-")]
         if let since, !since.isEmpty {
             extra.append(URLQueryItem(name: "timestamps", value: since + "/"))
@@ -39,7 +39,12 @@ final class StellantisClient {
                 pageExtra.append(URLQueryItem(name: "pageToken", value: pageToken))
             }
             let url = connectedCarURL("/user/vehicles/\(vehicleID)/trips", extra: pageExtra)
-            let page: Trips = try await get(url)
+            let page: Trips
+            do {
+                page = try await get(url)
+            } catch APIError.http(404, _) {
+                break // Aucun trajet sur la période.
+            }
             all.append(contentsOf: page.embedded.trips)
             // On reconstruit l'URL de la page suivante avec notre client_id,
             // plutôt que de suivre le lien brut (qui peut être incomplet).
@@ -55,21 +60,23 @@ final class StellantisClient {
         URLComponents(string: href)?.queryItems?.first(where: { $0.name == "pageToken" })?.value
     }
 
-    /// Trajets récents (par défaut les 90 derniers jours).
-    func recentTrips(vehicleID: String, days: Double = 90) async throws -> [Trip] {
-        let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-days * 24 * 3600))
-        return try await trips(vehicleID: vehicleID, since: since)
-    }
-
-    func lastTrip(vehicleID: String) async throws -> Trip? {
-        let recent = try await recentTrips(vehicleID: vehicleID)
-        return recent.sorted { ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast) }.first
-    }
-
     func alerts(vehicleID: String) async throws -> [VehicleAlert] {
         let url = connectedCarURL("/user/vehicles/\(vehicleID)/alerts")
-        let alerts: Alerts = try await get(url)
-        return alerts.embedded.alerts
+        do {
+            let alerts: Alerts = try await get(url)
+            return alerts.embedded.alerts
+        } catch {
+            return try Self.emptyIfNotFound { throw error }
+        }
+    }
+
+    /// L'API répond 404 (« No alert was found ») quand la liste est vide : ce n'est pas une erreur.
+    static func emptyIfNotFound<T>(_ body: () throws -> [T]) throws -> [T] {
+        do {
+            return try body()
+        } catch APIError.http(404, _) {
+            return []
+        }
     }
 
     /// `customer_id` (utilisé par les commandes MQTT), via l'endpoint car-associations.
@@ -89,7 +96,7 @@ final class StellantisClient {
             additionalHeaders: ["x-transaction-id": "1234"]
         )
         guard let customer = list.first?.customer, !customer.isEmpty else {
-            throw APIError.http(-1, "customer_id introuvable")
+            throw APIError.message(String(localized: "Identifiant client introuvable."))
         }
         return customer
     }
@@ -143,7 +150,8 @@ final class StellantisClient {
     ) async throws -> T {
         var request = URLRequest(url: url)
         request.httpMethod = method
-        if let token = StellantisAuth.shared.tokens?.accessToken {
+        let usedToken = StellantisAuth.shared.tokens?.accessToken
+        if let token = usedToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         request.setValue(AppConfig.brand.realm, forHTTPHeaderField: "x-introspect-realm")
@@ -168,8 +176,11 @@ final class StellantisClient {
         }
         NetworkDebugLog.shared.record("\(method) \(endpoint) → HTTP \(http.statusCode)")
         if http.statusCode == 401, !retried {
-            NetworkDebugLog.shared.record("\(method) \(endpoint) → refreshing token")
-            try await StellantisAuth.shared.refresh()
+            // Une requête parallèle a pu déjà renouveler le jeton (limite : 6 renouvellements / 30 min).
+            if StellantisAuth.shared.tokens?.accessToken == usedToken {
+                NetworkDebugLog.shared.record("\(method) \(endpoint) → refreshing token")
+                try await StellantisAuth.shared.refresh()
+            }
             return try await perform(
                 url,
                 method: method,

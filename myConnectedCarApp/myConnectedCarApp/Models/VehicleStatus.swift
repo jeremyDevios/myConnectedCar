@@ -65,7 +65,8 @@ struct VehicleStatus: Decodable {
     var mileageKm: Double? { odometer?.mileage }
     var isMoving: Bool? { kinetic?.moving }
     var isPreconditioningActive: Bool? {
-        preconditioning?.airConditioning?.status == .enabled
+        guard let status = preconditioning?.airConditioning?.status else { return nil }
+        return status == .enabled || status == .inProgress
     }
 
     /// Véhicule verrouillé ?
@@ -155,6 +156,11 @@ struct Energy: Decodable {
 enum EnergyType: String, Decodable {
     case electric = "Electric"
     case fuel = "Fuel"
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 }
 
 struct Extension: Decodable {
@@ -210,6 +216,12 @@ enum ChargingStatus: String, Decodable {
     case stopped = "Stopped"
     case disconnected = "Disconnected"
     case failure = "Failure"
+    /// Valeur non documentée : elle ne doit pas faire échouer le décodage de tout le statut.
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 }
 
 struct FuelExtension: Decodable {
@@ -234,6 +246,11 @@ enum PreconditioningStatus: String, Decodable {
     case enabled = "Enabled"
     case disabled = "Disabled"
     case inProgress = "InProgress"
+    case unknown
+
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+    }
 }
 
 struct PreconditioningProgram: Decodable {

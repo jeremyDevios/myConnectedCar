@@ -71,14 +71,27 @@ enum WidgetFormat {
         guard let value else { return "—" }
         return "\(Int(value.rounded())) km"
     }
+}
 
-    static func remainingTime(_ seconds: Double?) -> String? {
-        guard let seconds, seconds > 0 else { return nil }
-        let total = Int(seconds)
-        let h = total / 3600
-        let m = (total % 3600) / 60
-        if h > 0 { return "\(h) h \(String(format: "%02d", m))" }
-        return "\(m) min"
+// MARK: - Fraîcheur des données
+
+/// Date de la dernière remontée du véhicule. Jour et heure toujours affichés : un widget
+/// reste à l'écran longtemps, « 14:32 » seul laisserait croire à des données du jour.
+struct DataDateLabel: View {
+    let date: Date
+    var compact = false
+
+    private var isOld: Bool { Date().timeIntervalSince(date) > 24 * 3600 }
+
+    var body: some View {
+        let value = date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        Text(compact ? value : "Données du \(value)")
+            .font(.caption2)
+            .foregroundStyle(isOld ? WidgetTheme.fuelLight : WidgetTheme.textSecondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .accessibilityLabel("Données du \(value)")
     }
 }
 
@@ -216,6 +229,9 @@ struct SmallWidgetView: View {
                                          ? WidgetTheme.batteryColor(level: snapshot.socProgress)
                                          : WidgetTheme.textSecondary)
                         .lineLimit(1)
+                    if let date = snapshot.lastReportedAt {
+                        DataDateLabel(date: date, compact: true)
+                    }
                 }
                 LiquidGauge(level: snapshot.socProgress,
                             color: WidgetTheme.batteryColor(level: snapshot.socProgress),
@@ -276,9 +292,7 @@ struct MediumWidgetView: View {
             }
             CombinedRangeBar(fuelFraction: fuel, electricFraction: electric)
             if let date = snapshot.lastReportedAt {
-                Text("Mis à jour \(date.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption2)
-                    .foregroundStyle(WidgetTheme.textSecondary)
+                DataDateLabel(date: date)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
@@ -332,9 +346,7 @@ struct LargeWidgetView: View {
                     .foregroundStyle(WidgetTheme.textPrimary)
                     .lineLimit(1)
                 if let date = snapshot.lastReportedAt {
-                    Text("Mis à jour \(date.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption2)
-                        .foregroundStyle(WidgetTheme.textSecondary)
+                    DataDateLabel(date: date)
                 }
             }
             Spacer()
@@ -386,8 +398,8 @@ struct LargeWidgetView: View {
             Image(systemName: "bolt.fill")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color(red: 0.35, green: 0.92, blue: 0.60))
-            if let time = WidgetFormat.remainingTime(snapshot.remainingChargeSeconds) {
-                Text("Reste \(time)")
+            if let end = snapshot.chargeEndDate, end > Date() {
+                Text("Fin prévue à \(end.formatted(date: .omitted, time: .shortened))")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(WidgetTheme.textPrimary)
                     .monospacedDigit()

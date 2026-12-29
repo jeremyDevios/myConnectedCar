@@ -1,292 +1,323 @@
 import SwiftUI
+import MapKit
 
-/// Écran principal : batterie, autonomie, charge, SoH, carburant, entretien,
-/// verrouillage, dernier trajet, alertes, position.
+/// Écran principal : autonomie et énergie d'abord, puis commande, trajet, détails et position.
 struct DashboardView: View {
     @Bindable var model: DashboardModel
-    @SwiftUI.Environment(\.scenePhase) private var scenePhase
+    /// Bandeau du bas, pour les appareils sans Dynamic Island.
+    var showsSyncBanner = true
     @State private var climate = ClimateModel(isActive: false)
-    @State private var showClimateActivation = false
+    @State private var showsClimateActivation = false
+    @State private var showsClimateConfirmation = false
+    @State private var showsLogoutConfirmation = false
+    @State private var showsDiagnostics = false
+    @State private var showsPrices = false
+    /// Le nom rejoint la barre quand l'en-tête sort de l'écran.
+    @State private var showsBarTitle = false
 
     var body: some View {
-        ZStack {
-            background
-
-            ScrollView {
-                VStack(spacing: 12) {
-                    SyncStatusView(
-                        state: model.syncState,
-                        lastAttempt: model.lastSyncAttemptAt,
-                        reportedAt: model.lastReportedAt,
-                        warnings: model.secondaryWarnings
-                    )
-
-                    vehicleHero
-
-                    EnergyLevelsPanel(model: model)
-                        .id(model.refreshCount)
-
-                    if model.isPlugged == true || model.isCharging {
-                        ChargingStatusCard(
-                            status: model.chargingStatus,
-                            isPlugged: model.isPlugged,
-                            remainingSeconds: model.remainingChargeSeconds,
-                            rate: model.chargingRate,
-                            mode: model.chargingMode
-                        )
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Theme.background)
+            .overlay(alignment: .bottom) {
+                if showsSyncBanner {
+                    SyncBanner(state: model.syncState, warnings: model.secondaryWarnings) {
+                        Task { await model.load() }
                     }
+                }
+            }
+            .toolbar { toolbar }
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: climate.message) {
+                guard climate.message != nil else { return }
+                do {
+                    try await Task.sleep(for: .seconds(8))
+                    climate.message = nil
+                } catch {}
+            }
+            .onChange(of: model.isPreconditioningActive, initial: true) { _, newValue in
+                climate.update(isActive: newValue)
+            }
+            .sheet(isPresented: $showsClimateActivation) {
+                ClimateActivationView(climate: climate)
+            }
+            .sheet(isPresented: $showsDiagnostics) { DiagnosticsView() }
+            .sheet(isPresented: $showsPrices) { PriceSettingsView() }
+    }
 
-                    PreconditioningButton(isActive: climate.isActive, isSending: climate.isSending) {
-                        Task {
-                            if climate.isActivated {
-                                await climate.toggle(vin: model.vin, customerID: model.customerID)
-                            } else {
-                                showClimateActivation = true
-                            }
+    @ViewBuilder
+    private var content: some View {
+        if model.hasData {
+            scrollContent
+        } else if case .failure = model.syncState {
+            ContentUnavailableView("Véhicule indisponible", systemImage: "car.side",
+                                   description: Text("Les données apparaîtront dès que la synchronisation aboutira."))
+        } else {
+            DashboardSkeleton()
+        }
+    }
+
+    private var scrollContent: some View {
+        ScrollView {
+            VStack(spacing: 28) {
+                VStack(spacing: 20) {
+                    VehicleHeroView(name: model.vehicleName, status: lockStatus, reportedAt: model.lastReportedAt,
+                                    imageURL: model.pictureURL, modelURL: AppConfig.carModelURL)
+                    // Même espace au-dessus et au-dessous du bouton de clim.
+                    VStack(spacing: 16) {
+                        EnergyLevelsPanel(model: model)
+
+                        if model.isPlugged == true || model.isCharging {
+                            ChargingStatusCard(status: model.chargingStatus, isPlugged: model.isPlugged,
+                                               remainingSeconds: model.remainingChargeSeconds,
+                                               rate: model.chargingRate, mode: model.chargingMode)
+                                .transition(.opacity.combined(with: .scale(scale: 0.97)))
                         }
+                        climateControl
+                        tripsLink
                     }
-                    if let message = climate.message {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
-                    }
+                }
+                details
+                position
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 4)
+            .padding(.bottom, showsSyncBanner ? 96 : 32) // Dégage le bandeau flottant.
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+            .animation(.smooth, value: model.isPlugged)
+        }
+        .refreshable { await model.load() }
+        .scrollEdgeEffectStyle(showsBarTitle ? .hard : .soft, for: .top)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentOffset.y + geometry.contentInsets.top > 36
+        } action: { _, isPastHeader in
+            withAnimation(.easeOut(duration: 0.2)) { showsBarTitle = isPastHeader }
+        }
+    }
 
-                    DebugLogView(log: NetworkDebugLog.shared.text) {
-                        NetworkDebugLog.shared.clear()
-                    }
-                    DebugLogView("Debug InWebo", log: climate.debugLog) {
-                        climate.clearDebug()
-                    }
+    // MARK: - Barre d'outils
 
-                    infoGrid
-                    maintenanceRow
-                    lastTripRow
-                    tripsLink
-                    alarmRow
-                    ignitionRow
-                    alertsRow
-                    mapCard
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 12)
-                .padding(.bottom, 32)
-            }
-            .refreshable { await model.load() }
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            Text(model.vehicleName ?? "")
+                .font(.headline)
+                .lineLimit(1)
+                .opacity(showsBarTitle ? 1 : 0)
+                .accessibilityHidden(!showsBarTitle)
         }
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await model.load() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .symbolEffect(.rotate, value: model.isLoading)
-                }
-                .disabled(model.isLoading)
-                .accessibilityLabel(model.isLoading ? "Actualisation en cours" : "Actualiser")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(role: .destructive) { model.logout() } label: {
-                        Label("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-            }
-        }
-        .task { await model.load() }
-        .onChange(of: model.isPreconditioningActive) { _, newValue in
-            climate.update(isActive: newValue)
-        }
-        .sheet(isPresented: $showClimateActivation) {
-            ClimateActivationView(climate: climate)
-                .presentationDetents([.medium])
-        }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button("Synchroniser", systemImage: "arrow.clockwise") {
                 Task { await model.load() }
             }
+            .disabled(model.isLoading)
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu("Plus", systemImage: "ellipsis") {
+                Button("Prix de l'énergie", systemImage: "eurosign.circle") { showsPrices = true }
+                Button("Diagnostic", systemImage: "stethoscope") { showsDiagnostics = true }
+                Button("Se déconnecter", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    showsLogoutConfirmation = true
+                }
+            }
+            .confirmationDialog("Se déconnecter ?", isPresented: $showsLogoutConfirmation, titleVisibility: .visible) {
+                Button("Se déconnecter", role: .destructive) { model.logout() }
+            } message: {
+                Text("L'historique des trajets enregistré sur cet iPhone sera effacé.")
+            }
         }
     }
 
-    // MARK: - Fond
+    // MARK: - Climatisation
 
-    private var background: some View {
-        ZStack {
-            Theme.background.ignoresSafeArea()
-            RadialGradient(
-                colors: [Theme.fuel.opacity(0.14), .clear],
-                center: .top, startRadius: 0, endRadius: 420
-            )
-            .ignoresSafeArea()
+    private var climateControl: some View {
+        VStack(spacing: 10) {
+            PreconditioningButton(isActive: climate.isActive, isSending: climate.isSending) {
+                if climate.isActivated {
+                    showsClimateConfirmation = true
+                } else {
+                    showsClimateActivation = true
+                }
+            }
+            .confirmationDialog(climate.isActive ? "Arrêter la climatisation ?" : "Lancer la climatisation ?",
+                                isPresented: $showsClimateConfirmation, titleVisibility: .visible) {
+                Button(climate.isActive ? "Arrêter" : "Lancer") {
+                    Task { await climate.toggle(vin: model.vin, customerID: model.customerID) }
+                }
+            } message: {
+                Text("La commande est envoyée à votre véhicule.")
+            }
+
+            if let message = climate.message {
+                Text(message)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .transition(.opacity)
+            }
         }
+        .animation(.smooth, value: climate.message)
     }
 
-    // MARK: - Sections
-
-    /// Marque → modèle → véhicule (photo API / 3D) avec halo + cercle au sol.
-    private var vehicleHero: some View {
-        VehicleHeroView(
-            brand: model.brand,
-            modelName: model.model,
-            imageURL: model.pictureURL,
-            modelURL: AppConfig.carModelURL
-        )
-    }
-
-    private var infoGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 14) {
-            StatCard(icon: "road.lanes",
-                     title: "Kilométrage",
-                     value: "\(Formatting.mileage(model.mileage)) km",
-                     tint: Theme.textSecondary)
-            StatCard(icon: "fuelpump",
-                     title: "Carburant consommé",
-                     value: model.totalFuelConsumedLiters.map { "\(Formatting.liters($0)) L" } ?? "—",
-                     tint: Theme.fuel,
-                     subtitle: fuelConsumedSubtitle)
-            StatCard(icon: "heart.text.square",
-                     title: "SoH",
-                     value: "\(Formatting.percent(model.batteryHealthCapacity)) %",
-                     tint: Theme.electric)
-            StatCard(icon: "thermometer.medium",
-                     title: "Température",
-                     value: "\(Formatting.temperature(model.outsideTemperature))C",
-                     tint: model.outsideTemperature ?? 0 < 10 ? Theme.cool : Theme.heat)
-            StatCard(icon: "batteryblock",
-                     title: "Batterie 12 V",
-                     value: "\(Formatting.percent(model.serviceBatteryLevel)) %",
-                     tint: Theme.cool)
-            StatCard(icon: "battery.100percent.bolt",
-                     title: "Limite de charge",
-                     value: model.chargingLimitPercent.map { "\($0) %" } ?? "—",
-                     tint: Theme.electric)
-        }
-    }
-
-    @ViewBuilder
-    private var maintenanceRow: some View {
-        if model.mileageBeforeMaintenance != nil || model.daysBeforeMaintenance != nil {
-            DetailRow(icon: "wrench.and.screwdriver",
-                      title: "Entretien",
-                      value: maintenanceValue,
-                      tint: Theme.batteryAmber)
-        }
-    }
-
-    @ViewBuilder
-    private var lastTripRow: some View {
-        if model.lastTripDistance != nil {
-            DetailRow(icon: "point.topleft.down.to.point.bottomright.curvepath",
-                      title: "Dernier trajet",
-                      value: lastTripValue,
-                      tint: Theme.cool)
-        }
-    }
+    // MARK: - Trajets
 
     private var tripsLink: some View {
         NavigationLink {
             TripsView(vehicleID: model.vehicleID)
         } label: {
-            HStack(spacing: 14) {
-                Image(systemName: "list.bullet.rectangle")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.batteryGreen)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Theme.batteryGreen.opacity(0.16)))
-                Text("Historique des trajets")
-                    .font(.headline)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .glassFrame(cornerRadius: 22)
-        }
-        .buttonStyle(.plain)
-    }
-
-    @ViewBuilder
-    private var alarmRow: some View {
-        if let active = model.isAlarmActive {
-            DetailRow(icon: "bell.badge",
-                      title: "Alarme",
-                      value: active ? "Activée" : "Désactivée",
-                      tint: active ? Theme.batteryRed : Theme.textSecondary)
-        }
-    }
-
-    @ViewBuilder
-    private var ignitionRow: some View {
-        if let on = model.isEngineOn {
-            DetailRow(icon: "engine.combustion",
-                      title: "Moteur",
-                      value: on ? "En marche" : "À l'arrêt",
-                      tint: on ? Theme.heat : Theme.textSecondary)
-        }
-    }
-
-    @ViewBuilder
-    private var alertsRow: some View {
-        if let count = model.activeAlertsCount, count > 0 {
-            DetailRow(icon: "exclamationmark.triangle",
-                      title: "Alertes",
-                      value: "\(count)",
-                      tint: Theme.batteryRed)
-        }
-    }
-
-    @ViewBuilder
-    private var mapCard: some View {
-        if let lat = model.latitude, let lon = model.longitude {
-            GlassCard {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "location.fill")
-                            .foregroundStyle(Theme.batteryGreen)
-                        Text("Position")
-                            .font(.headline)
+            if let trip = model.lastTrip {
+                LastTripCard(trip: trip, averageFuel: model.recentFuelAverage)
+            } else {
+                GlassCard {
+                    HStack {
+                        Text("Trajets").font(.headline)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    PositionMapView(latitude: lat, longitude: lon)
                 }
             }
         }
+        .buttonStyle(PressableStyle())
+        .accessibilityHint("Ouvre l'historique et les statistiques")
     }
 
-    // MARK: - Valeurs composées
+    // MARK: - Détails (une donnée absente n'est pas affichée)
 
-    private var fuelConsumedSubtitle: String? {
-        guard let km = model.estimatedTotalKilometers else { return nil }
-        return "estim : \(Int(km.rounded()).formatted(.number.grouping(.automatic))) km"
+    private var details: some View {
+        VStack(spacing: 28) {
+            TileSection(title: "Véhicule", tiles: vehicleTiles)
+            TileSection(title: "Batteries", tiles: batteryTiles)
+        }
     }
 
-    private var maintenanceValue: String {
-        var parts: [String] = []
-        if let km = model.mileageBeforeMaintenance { parts.append("\(Formatting.mileage(km)) km") }
-        if let d = model.daysBeforeMaintenance { parts.append("\(Int(d)) j") }
-        return parts.joined(separator: " · ")
+    private var vehicleTiles: [InfoTile] {
+        var tiles: [InfoTile] = []
+        if let count = model.activeAlertsCount, count > 0 {
+            tiles.append(InfoTile(icon: "exclamationmark.triangle.fill", title: "Alertes actives",
+                                  value: "\(count)", tint: Theme.batteryRed))
+        }
+        if let km = model.mileage {
+            tiles.append(InfoTile(icon: "road.lanes", title: "Kilométrage", value: "\(Formatting.mileage(km)) km"))
+        }
+        let days = model.daysBeforeMaintenance.map { Int($0) }
+        if let km = model.mileageBeforeMaintenance {
+            tiles.append(InfoTile(icon: "wrench.and.screwdriver.fill", title: "Prochain entretien",
+                                  value: "\(Formatting.mileage(km)) km",
+                                  caption: days.map { String(localized: "ou dans \($0) j") }, tint: Theme.batteryAmber))
+        } else if let days {
+            tiles.append(InfoTile(icon: "wrench.and.screwdriver.fill", title: "Prochain entretien",
+                                  value: "\(days) j", tint: Theme.batteryAmber))
+        }
+        if let temperature = model.outsideTemperature {
+            tiles.append(InfoTile(icon: "thermometer.medium", title: "Extérieur",
+                                  value: "\(Formatting.temperature(temperature))C",
+                                  tint: temperature < 10 ? Theme.cool : Theme.heat))
+        }
+        if let liters = model.totalFuelConsumedLiters {
+            tiles.append(InfoTile(icon: "fuelpump.fill", title: "Carburant",
+                                  value: "\(Formatting.liters(liters)) L", caption: String(localized: "consommé au total"), tint: Theme.fuel))
+        }
+        if let on = model.isEngineOn {
+            tiles.append(InfoTile(icon: "engine.combustion.fill", title: "Moteur",
+                                  value: on ? String(localized: "En marche") : String(localized: "À l'arrêt"),
+                                  tint: on ? Theme.heat : Theme.textPrimary))
+        }
+        if let active = model.isAlarmActive {
+            tiles.append(InfoTile(icon: active ? "bell.fill" : "bell.slash.fill", title: "Alarme",
+                                  value: active ? String(localized: "Activée") : String(localized: "Désactivée"),
+                                  tint: active ? Theme.batteryRed : Theme.textPrimary))
+        }
+        return tiles
     }
 
-    private var lastTripValue: String {
-        var parts: [String] = []
-        if let d = model.lastTripDistance { parts.append("\(Formatting.kilometers(d)) km") }
-        if let dur = model.lastTripDuration { parts.append(Formatting.duration(dur)) }
-        if let speed = model.lastTripAvgSpeed { parts.append("\(Formatting.speed(speed)) km/h moy.") }
-        if let f = model.lastTripFuelConsumption { parts.append("\(Formatting.fuelConsumption(f)) L/100 km") }
-        if let c = model.lastTripConsumption { parts.append("\(Formatting.electricConsumption(c)) kWh/100 km") }
-        return parts.joined(separator: " · ")
+    private var batteryTiles: [InfoTile] {
+        var tiles: [InfoTile] = []
+        if let health = model.batteryHealthCapacity {
+            tiles.append(InfoTile(icon: "heart.fill", title: "État de santé", value: "\(Formatting.percent(health)) %",
+                                  tint: Theme.batteryGreen, progress: health / 100))
+        }
+        if let limit = model.chargingLimitPercent {
+            tiles.append(InfoTile(icon: "bolt.fill", title: "Limite de charge", value: "\(limit) %",
+                                  tint: Theme.electric, progress: Double(limit) / 100))
+        }
+        if let level = model.serviceBatteryLevel {
+            tiles.append(InfoTile(icon: "minus.plus.batteryblock.fill", title: "Batterie 12 V",
+                                  value: "\(Formatting.percent(level)) %",
+                                  tint: level < 50 ? Theme.batteryAmber : Theme.cool, progress: level / 100))
+        }
+        return tiles
+    }
+
+    private var lockStatus: String? {
+        if model.areDoorsClosed == false { return String(localized: "Ouvrant mal fermé") }
+        return model.isLocked.map { $0 ? String(localized: "Verrouillé") : String(localized: "Déverrouillé") }
+    }
+
+    // MARK: - Position
+
+    @ViewBuilder
+    private var position: some View {
+        if let latitude = model.latitude, let longitude = model.longitude {
+            Button {
+                let item = MKMapItem(location: CLLocation(latitude: latitude, longitude: longitude), address: nil)
+                item.name = model.vehicleName
+                item.openInMaps(launchOptions: [MKLaunchOptionsDirectionsModeKey: MKLaunchOptionsDirectionsModeWalking])
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("Position")
+                            .font(.title3.weight(.semibold))
+                        Spacer()
+                        Label("Itinéraire", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                    PositionMapView(latitude: latitude, longitude: longitude)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Itinéraire vers le véhicule")
+            .accessibilityHint("Ouvre Plans")
+        }
     }
 }
 
-private extension View {
-    /// Applique un cadre de verre (utilisé pour l'image du véhicule et les liens).
-    func glassFrame(cornerRadius: CGFloat) -> some View {
-        if #available(iOS 26, *) {
-            return AnyView(self.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius)))
-        } else {
-            return AnyView(self.background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)))
+/// Squelette du premier chargement, calqué sur la mise en page finale.
+private struct DashboardSkeleton: View {
+    @State private var isDimmed = false
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            block(width: 220, height: 32)
+            Spacer().frame(height: 170)
+            block(width: 170, height: 64)
+            block(height: 8)
+            block(height: 144)
+            block(height: 56)
+            Spacer()
         }
+        .padding(20)
+        .opacity(isDimmed ? 0.5 : 1)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.9).repeatForever(), value: isDimmed)
+        .onAppear { isDimmed = !reduceMotion }
+        .accessibilityElement()
+        .accessibilityLabel("Chargement du véhicule")
     }
+
+    private func block(width: CGFloat? = nil, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: min(height / 2, Radius.card), style: .continuous)
+            .fill(Theme.surface)
+            .frame(maxWidth: width ?? .infinity)
+            .frame(height: height)
+    }
+}
+
+#Preview {
+    NavigationStack { DashboardView(model: DashboardModel()) }
+        .preferredColorScheme(.dark)
 }

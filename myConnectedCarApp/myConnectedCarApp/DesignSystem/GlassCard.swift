@@ -1,23 +1,34 @@
 import SwiftUI
 
-/// Carte « verre » réutilisable. Liquid Glass sur iOS 26+,
-/// matériau translucide en repli sur les versions antérieures.
+/// Rayons partagés : cartes et contrôles.
+enum Radius {
+    static let card: CGFloat = 26
+    static let control: CGFloat = 18
+}
+
+/// Surface de contenu, volontairement discrète. Le Liquid Glass est réservé aux
+/// éléments interactifs et flottants (boutons, bandeau de synchronisation).
 struct GlassCard<Content: View>: View {
-    var cornerRadius: CGFloat = 22
-    var padding: CGFloat = 18
+    var cornerRadius: CGFloat = Radius.card
+    var padding: CGFloat = 20
     @ViewBuilder var content: Content
 
     var body: some View {
-        if #available(iOS 26, *) {
-            content
-                .padding(padding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
-        } else {
-            content
-                .padding(padding)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: .rect(cornerRadius: cornerRadius, style: .continuous))
+    }
+}
+
+/// Retour tactile visuel des surfaces pressables.
+struct PressableStyle: ButtonStyle {
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1)
+            .opacity(configuration.isPressed ? 0.8 : 1)
+            .animation(.spring(duration: 0.25, bounce: 0.2), value: configuration.isPressed)
     }
 }

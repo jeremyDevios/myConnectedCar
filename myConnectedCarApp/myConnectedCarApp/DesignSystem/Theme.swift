@@ -22,6 +22,14 @@ enum Theme {
     /// Orange clair / ambre pour le haut du liquide du réservoir.
     static let fuelLight = Color(red: 1.0, green: 0.76, blue: 0.28)
 
+    /// Fond des cartes et piste des jauges : contraste faible, sans contour.
+    static let surface = Color.white.opacity(0.07)
+    static let track = Color.white.opacity(0.12)
+
+    /// Séries des graphiques : teintes validées (daltonisme, contraste) sur fond sombre.
+    static let chartElectric = Color(red: 0.224, green: 0.529, blue: 0.898)
+    static let chartFuel = Color(red: 0.851, green: 0.451, blue: 0.051)
+
     static let textPrimary = Color.white
     static let textSecondary = Color.white.opacity(0.6)
 

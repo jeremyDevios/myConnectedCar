@@ -16,6 +16,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var remainingChargeSeconds: Double?
     var chargingRateKmH: Int?
     var lastReportedAt: Date?
+    var vehicleID: String?            // app uniquement (cache au lancement)
+    var pictureURL: URL?              // app uniquement
 }
 
 enum WidgetSnapshotStore {

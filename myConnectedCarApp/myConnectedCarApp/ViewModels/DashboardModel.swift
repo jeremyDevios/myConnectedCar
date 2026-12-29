@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import AuthenticationServices
 #if canImport(WidgetKit)
 import WidgetKit
 #endif
@@ -61,11 +62,9 @@ final class DashboardModel {
     private(set) var isEngineOn: Bool?
     private(set) var mileageBeforeMaintenance: Double?
     private(set) var daysBeforeMaintenance: Double?
-    private(set) var lastTripDistance: Double?
-    private(set) var lastTripDuration: TimeInterval?
-    private(set) var lastTripAvgSpeed: Double?
-    private(set) var lastTripConsumption: Double?
-    private(set) var lastTripFuelConsumption: Double?
+    private(set) var lastTrip: Trip?
+    /// Moyenne L/100 km des trajets des 90 derniers jours.
+    private(set) var recentFuelAverage: Double?
     private(set) var totalFuelConsumedLiters: Double?
     private(set) var instantFuelConsumption: Double?
     private(set) var activeAlertsCount: Int?
@@ -74,15 +73,44 @@ final class DashboardModel {
     /// Date à laquelle le véhicule a réellement remonté son statut (vérité du « Mis à jour »).
     private(set) var lastReportedAt: Date?
 
-    /// Incrémenté à chaque récupération réussie → redéclenche l'animation des jauges.
-    private(set) var refreshCount = 0
-
     var errorMessage: String?
 
-    init() {
+    /// Données affichables, issues du cache ou d'une synchronisation.
+    var hasData: Bool { stateOfCharge != nil || fuelLevel != nil }
+
+    private let client: any APIClient
+    private var loadTask: Task<Void, Never>?
+
+    static var syncInterval: TimeInterval { DemoMode.syncInterval ?? 15 * 60 }
+    /// En deçà, un retour au premier plan ne relance pas de synchronisation.
+    private static let minimumResyncDelay: TimeInterval = 60
+
+    init(client: (any APIClient)? = nil) {
+        self.client = client ?? API.client
+        isAuthenticated = DemoMode.isEnabled || StellantisAuth.shared.isAuthenticated
+        if isAuthenticated, !DemoMode.isEnabled { restoreCachedSnapshot() }
+    }
+
+    /// Affiche immédiatement les dernières valeurs connues, avant la première synchronisation.
+    private func restoreCachedSnapshot() {
+        guard let cached = WidgetSnapshotStore.read() else { return }
+        vehicleID = cached.vehicleID
+        vehicleName = cached.vehicleName
+        pictureURL = cached.pictureURL
+        stateOfCharge = cached.stateOfCharge
+        electricRange = cached.electricRangeKm
+        fuelLevel = cached.fuelLevel
+        fuelRange = cached.fuelRangeKm
+        totalRange = cached.totalRangeKm
+        lastReportedAt = cached.lastReportedAt
+        // L'état de charge n'est pas restauré : périmé, il serait trompeur.
+    }
+
+    func refreshAuthentication() {
+        guard !DemoMode.isEnabled, !isLoading, !isAuthenticated else { return }
+        StellantisAuth.shared.reloadIfNeeded()
         isAuthenticated = StellantisAuth.shared.isAuthenticated
-        // Restaure la dernière date de remontée connue, affichée avant le 1er fetch.
-        lastReportedAt = WidgetSnapshotStore.read()?.lastReportedAt
+        if isAuthenticated { restoreCachedSnapshot() }
     }
 
     var socProgress: Double {
@@ -148,6 +176,11 @@ final class DashboardModel {
 
     func login() async {
         guard !isLoading else { return }
+        if DemoMode.isEnabled {
+            isAuthenticated = true
+            return
+        }
+        errorMessage = nil
         isLoading = true
         defer { isLoading = false }
         do {
@@ -157,18 +190,49 @@ final class DashboardModel {
             syncState = .idle
             errorMessage = nil
             await load()
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            errorMessage = nil // Fermer la page de connexion n'est pas une erreur.
         } catch {
             isAuthenticated = StellantisAuth.shared.isAuthenticated
             failSync(error, context: "Connexion")
         }
     }
 
+    /// Synchronise maintenant si nécessaire, puis toutes les 15 min tant que la tâche vit
+    /// (app au premier plan). iOS gère les réveils en arrière-plan, voir `MyApp`.
+    func runAutoSync() async {
+        if let last = lastSyncAttemptAt, Date().timeIntervalSince(last) < Self.minimumResyncDelay {
+            NetworkDebugLog.shared.record("AUTO SYNC: données récentes, pas de synchronisation")
+        } else {
+            await load()
+        }
+        while !Task.isCancelled {
+            let elapsed = Date().timeIntervalSince(lastSyncAttemptAt ?? .distantPast)
+            do {
+                try await Task.sleep(for: .seconds(max(1, Self.syncInterval - elapsed)))
+            } catch {
+                return
+            }
+            // Une synchronisation manuelle a pu avoir lieu pendant l'attente.
+            let sinceLast = Date().timeIntervalSince(lastSyncAttemptAt ?? .distantPast)
+            guard isAuthenticated else { return }
+            if sinceLast >= Self.syncInterval - 1 { await load() }
+        }
+    }
+
+    /// Lance une synchronisation, ou attend celle déjà en cours. Le travail vit dans sa propre
+    /// tâche : la vue appelante peut disparaître ou relâcher le geste sans l'interrompre.
     func load() async {
-        guard !isLoading else {
-            NetworkDebugLog.shared.record("REFRESH ignored: another refresh is already running")
+        if let loadTask {
+            await loadTask.value
             return
         }
+        let task = Task { await performLoad() }
+        loadTask = task
+        await task.value
+    }
 
+    private func performLoad() async {
         isLoading = true
         syncState = .loading
         lastSyncAttemptAt = Date()
@@ -176,48 +240,59 @@ final class DashboardModel {
         secondaryWarnings = []
         NetworkDebugLog.shared.record("REFRESH started")
         defer {
-            isLoading = false
-            NetworkDebugLog.shared.record("REFRESH finished: \(syncState)")
+            // Une tâche annulée (déconnexion) ne doit pas toucher à l'état de la suivante.
+            if !Task.isCancelled {
+                loadTask = nil
+                isLoading = false
+            }
+            NetworkDebugLog.shared.record("REFRESH finished")
         }
 
         do {
-            let vehicles = try await StellantisClient.shared.vehicles()
+            let vehicles = try await client.vehicles()
+            try Task.checkCancellation()
             guard let vehicle = vehicles.first else {
                 failSync(DashboardError.noVehicle, context: "Véhicules")
                 return
             }
-            vehicleID = vehicle.id
-            vehicleName = vehicle.displayName
-            brand = vehicle.brand
-            model = vehicle.modelName
-            vin = vehicle.vin
-            pictureURL = vehicle.pictures?.first.flatMap { URL(string: $0) }
+            apply(vehicle)
 
-            let status = try await StellantisClient.shared.status(vehicleID: vehicle.id)
+            let status = try await client.status(vehicleID: vehicle.id)
+            try Task.checkCancellation()
             apply(status)
+            publishWidgetSnapshot()
 
             try await loadSecondaryData(vehicleID: vehicle.id)
+            try Task.checkCancellation()
 
-            refreshCount += 1
             errorMessage = nil
             syncState = .success(Date())
-            publishWidgetSnapshot()
-        } catch is CancellationError {
-            syncState = .failure("Actualisation annulée.")
+        } catch where error.isCancellation {
+            if !Task.isCancelled { syncState = .idle }
             NetworkDebugLog.shared.record("REFRESH cancelled")
         } catch {
-            failSync(error, context: "Actualisation")
+            if !Task.isCancelled { failSync(error, context: "Actualisation") }
         }
     }
 
+    private func apply(_ vehicle: Vehicle) {
+        vehicleID = vehicle.id
+        vehicleName = vehicle.displayName
+        brand = vehicle.brand
+        model = vehicle.modelName
+        vin = vehicle.vin
+        pictureURL = vehicle.pictures?.first.flatMap { URL(string: $0) }
+    }
+
     private func loadSecondaryData(vehicleID: String) async throws {
-        async let maintenance = StellantisClient.shared.maintenance(vehicleID: vehicleID)
-        async let trips = StellantisClient.shared.recentTrips(vehicleID: vehicleID)
-        async let alerts = StellantisClient.shared.alerts(vehicleID: vehicleID)
-        async let customer = StellantisClient.shared.customerID()
+        async let maintenance = client.maintenance(vehicleID: vehicleID)
+        async let trips = client.recentTrips(vehicleID: vehicleID)
+        async let alerts = client.alerts(vehicleID: vehicleID)
+        async let customer = client.customerID()
 
         do {
             let value = try await maintenance
+            try Task.checkCancellation()
             mileageBeforeMaintenance = value.mileageBeforeMaintenance
             daysBeforeMaintenance = value.daysBeforeMaintenance
         } catch {
@@ -226,51 +301,46 @@ final class DashboardModel {
 
         do {
             let values = try await trips
-            let latest = values.sorted {
-                ($0.startedDate ?? .distantPast) > ($1.startedDate ?? .distantPast)
-            }.first
-            if let latest {
-                lastTripDistance = latest.distance
-                lastTripDuration = latest.duration
-                lastTripAvgSpeed = latest.averageSpeedKmh
-                lastTripConsumption = latest.energyConsumptions?.first { $0.type == "Electric" }?.avgConsumption
-                lastTripFuelConsumption = latest.energyConsumptions?.first { $0.type == "Fuel" }?.avgConsumption
-            }
+            try Task.checkCancellation()
+            lastTrip = values.max { ($0.startedDate ?? .distantPast) < ($1.startedDate ?? .distantPast) }
+            recentFuelAverage = TripStats(values).fuelPer100
         } catch {
             try recordSecondaryWarning("Trajets", error)
         }
 
         do {
-            activeAlertsCount = try await alerts.filter { $0.active == true }.count
+            let values = try await alerts
+            try Task.checkCancellation()
+            activeAlertsCount = values.filter { $0.active == true }.count
         } catch {
             try recordSecondaryWarning("Alertes", error)
         }
 
         do {
-            customerID = try await customer
+            let value = try await customer
+            try Task.checkCancellation()
+            customerID = value
         } catch {
             try recordSecondaryWarning("Commandes à distance", error)
         }
     }
 
     private func recordSecondaryWarning(_ context: String, _ error: Error) throws {
-        if error is CancellationError || isSessionExpired(error) {
+        if error.isCancellation || isSessionExpired(error) {
             throw error
         }
-        let description = error.localizedDescription
-        secondaryWarnings.append("\(context) : \(description)")
-        NetworkDebugLog.shared.record("WARNING \(context): \(description)")
+        secondaryWarnings.append("\(context) : \(error.userMessage)")
+        NetworkDebugLog.shared.record("WARNING \(context): \(error.localizedDescription)")
     }
 
     private func failSync(_ error: Error, context: String) {
-        let description = error.localizedDescription
-        errorMessage = description
-        syncState = .failure(description)
+        errorMessage = error.userMessage
+        syncState = .failure(error.userMessage)
         if isSessionExpired(error) {
             StellantisAuth.shared.logout()
             isAuthenticated = false
         }
-        NetworkDebugLog.shared.record("ERROR \(context): \(description)")
+        NetworkDebugLog.shared.record("ERROR \(context): \(error.localizedDescription)")
     }
 
     private func isSessionExpired(_ error: Error) -> Bool {
@@ -323,7 +393,9 @@ final class DashboardModel {
             isPlugged: isPlugged,
             remainingChargeSeconds: remainingChargeSeconds,
             chargingRateKmH: chargingRate,
-            lastReportedAt: lastReportedAt
+            lastReportedAt: lastReportedAt,
+            vehicleID: vehicleID,
+            pictureURL: pictureURL
         )
     }
 
@@ -332,48 +404,34 @@ final class DashboardModel {
 
     /// Écrit l'instantané partagé puis demande au widget de recharger sa timeline.
     private func publishWidgetSnapshot() {
+        guard !DemoMode.isEnabled else { return }
         WidgetSnapshotStore.write(widgetSnapshot)
         #if canImport(WidgetKit)
         WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
         #endif
     }
 
-    /// Rafraîchissement léger (véhicule + statut) pour le widget en arrière-plan.
+    /// Rafraîchissement léger (véhicule + statut) lancé par iOS en arrière-plan.
     /// N'échoue jamais bruyamment : en cas d'erreur, l'instantané précédent est conservé.
     func refreshStatusForWidget() async {
-        guard StellantisAuth.shared.isAuthenticated, !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
         NetworkDebugLog.shared.record("BACKGROUND REFRESH started")
         do {
-            let vehicles = try await StellantisClient.shared.vehicles()
-            guard let vehicle = vehicles.first else {
-                NetworkDebugLog.shared.record("BACKGROUND REFRESH: no vehicle")
-                return
-            }
-            if vehicleID == nil {
-                vehicleID = vehicle.id
-                vehicleName = vehicle.displayName
-                brand = vehicle.brand
-                model = vehicle.modelName
-                vin = vehicle.vin
-                pictureURL = vehicle.pictures?.first.flatMap { URL(string: $0) }
-            }
-            let status = try await StellantisClient.shared.status(vehicleID: vehicle.id)
-            apply(status)
-            refreshCount += 1
-            lastSyncAttemptAt = Date()
-            syncState = .success(Date())
-            errorMessage = nil
+            guard let vehicle = try await client.vehicles().first else { return }
+            apply(vehicle)
+            apply(try await client.status(vehicleID: vehicle.id))
             publishWidgetSnapshot()
+            NetworkDebugLog.shared.record("BACKGROUND REFRESH succeeded")
         } catch {
-            lastSyncAttemptAt = Date()
-            failSync(error, context: "Arrière-plan")
+            NetworkDebugLog.shared.record("BACKGROUND REFRESH failed: \(error.localizedDescription)")
         }
     }
 
     func logout() {
-        StellantisAuth.shared.logout()
+        loadTask?.cancel()
+        loadTask = nil
+        isLoading = false
+        if !DemoMode.isEnabled { StellantisAuth.shared.logout() }
+        if let vehicleID { TripStore.clear(vehicleID: vehicleID) }
         isAuthenticated = false
         vehicleID = nil
         vehicleName = nil
@@ -404,22 +462,22 @@ final class DashboardModel {
         isEngineOn = nil
         mileageBeforeMaintenance = nil
         daysBeforeMaintenance = nil
-        lastTripDistance = nil
-        lastTripDuration = nil
-        lastTripAvgSpeed = nil
-        lastTripConsumption = nil
-        lastTripFuelConsumption = nil
+        lastTrip = nil
+        recentFuelAverage = nil
         totalFuelConsumedLiters = nil
         instantFuelConsumption = nil
         activeAlertsCount = nil
         latitude = nil
         longitude = nil
-        refreshCount = 0
         lastReportedAt = nil
         lastSyncAttemptAt = nil
         syncState = .idle
         secondaryWarnings = []
         errorMessage = nil
+        guard !DemoMode.isEnabled else { return }
         WidgetSnapshotStore.clear()
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        #endif
     }
 }

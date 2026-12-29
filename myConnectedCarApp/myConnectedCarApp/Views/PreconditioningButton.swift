@@ -1,45 +1,44 @@
 import SwiftUI
 
-/// Bouton de clim à distance : dégradé rouge si actif, blanc translucide sinon.
+/// Commande de climatisation à distance.
 struct PreconditioningButton: View {
     let isActive: Bool
     let isSending: Bool
     let action: () -> Void
 
     var body: some View {
-        Button {
-            action()
-        } label: {
+        Button(action: action) {
             HStack(spacing: 10) {
                 if isSending {
-                    ProgressView().tint(isActive ? .white : .black)
+                    ProgressView()
                 } else {
-                    Image(systemName: isActive ? "snowflake" : "fan")
-                        .font(.system(size: 18, weight: .semibold))
+                    Image(systemName: isActive ? "fan.fill" : "fan")
                 }
-                Text(isActive ? "Climatisation en cours" : "Déclencher la clim")
-                    .fontWeight(.semibold)
+                Text(title)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
-            .foregroundStyle(isActive ? .white : .primary)
-            .background {
-                if isActive {
-                    LinearGradient(
-                        colors: [Theme.batteryRed, Theme.batteryRed.opacity(0.65)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                } else {
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.10)],
-                        startPoint: .topLeading, endPoint: .bottomTrailing
-                    )
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .font(.headline)
+            .foregroundStyle(Theme.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .glassEffect(.regular.tint(isActive ? Theme.cool.opacity(0.35) : nil).interactive(),
+                     in: .rect(cornerRadius: Radius.control))
         .disabled(isSending)
         .animation(.snappy, value: isActive)
     }
+
+    private var title: LocalizedStringKey {
+        if isSending { return "Envoi de la commande…" }
+        return isActive ? "Arrêter la climatisation" : "Lancer la climatisation"
+    }
+}
+
+#Preview {
+    VStack {
+        PreconditioningButton(isActive: false, isSending: false) {}
+        PreconditioningButton(isActive: true, isSending: false) {}
+    }
+    .padding()
+    .preferredColorScheme(.dark)
 }

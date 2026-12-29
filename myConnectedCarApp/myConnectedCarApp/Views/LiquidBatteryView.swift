@@ -11,10 +11,12 @@ struct LiquidTankView: View {
     var isCharging = false     // bulles animées (charge électrique réelle)
     var cornerRadius: CGFloat = 12
 
+    @State private var startLevel: Double
     @State private var targetLevel: Double
     @State private var fillStartedAt: Date?
 
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
+    @SwiftUI.Environment(\.scenePhase) private var scenePhase: ScenePhase
 
     private var charging: Bool { isCharging && !reduceMotion }
     private let fillDuration: TimeInterval = 1.4
@@ -25,20 +27,24 @@ struct LiquidTankView: View {
         self.showsTerminal = showsTerminal
         self.isCharging = isCharging
         self.cornerRadius = cornerRadius
+        // Premier affichage : le liquide monte depuis zéro.
+        _startLevel = State(initialValue: 0)
         _targetLevel = State(initialValue: min(max(level, 0), 1))
     }
 
     var body: some View {
-        TimelineView(.animation) { context in
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || scenePhase != .active)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             let phase = reduceMotion ? 0 : time * 2.0
             let displayLevel = currentLevel(at: context.date)
+            // Vague amortie près du vide et du plein, pour ne pas fausser la lecture.
+            let swell = min(1, min(displayLevel, 1 - displayLevel) * 8)
 
-            VStack(spacing: 5) {
+            VStack(spacing: 3) {
                 if showsTerminal {
                     RoundedRectangle(cornerRadius: 3, style: .continuous)
                         .fill(.white.opacity(0.28))
-                        .frame(width: 40, height: 12)
+                        .frame(width: 18, height: 5)
                 }
 
                 ZStack {
@@ -49,13 +55,13 @@ struct LiquidTankView: View {
                     // Couche arrière (atténuée) → épaisseur du liquide
                     Rectangle()
                         .fill(color)
-                        .clipShape(WaveShape(progress: displayLevel, phase: phase, amplitude: 6))
+                        .clipShape(WaveShape(progress: displayLevel, phase: phase, amplitude: 3 * swell))
                         .opacity(0.5)
 
                     // Couche avant (principale)
                     Rectangle()
                         .fill(color)
-                        .clipShape(WaveShape(progress: displayLevel, phase: phase + .pi * 0.6, amplitude: 5))
+                        .clipShape(WaveShape(progress: displayLevel, phase: phase + .pi * 0.6, amplitude: 2.5 * swell))
 
                     // Bulles pendant la charge
                     if charging {
@@ -69,6 +75,7 @@ struct LiquidTankView: View {
                 )
             }
         }
+        .onAppear { if fillStartedAt == nil, !reduceMotion { fillStartedAt = Date() } }
         .onChange(of: level) { oldValue, newValue in
             if oldValue != newValue {
                 restart(to: newValue)
@@ -76,17 +83,18 @@ struct LiquidTankView: View {
         }
     }
 
-    /// Niveau affiché à l'instant `date` : interpolé de 0 vers `targetLevel`
+    /// Niveau affiché à l'instant `date` : interpolé de `startLevel` vers `targetLevel`
     /// avec une courbe easeOut cubique sur `fillDuration`.
     private func currentLevel(at date: Date) -> Double {
         guard let fillStartedAt, !reduceMotion else { return targetLevel }
         let elapsed = date.timeIntervalSince(fillStartedAt)
         let fraction = min(max(elapsed / fillDuration, 0), 1)
         let eased = 1 - pow(1 - fraction, 3)
-        return targetLevel * eased
+        return startLevel + (targetLevel - startLevel) * eased
     }
 
     private func restart(to value: Double) {
+        startLevel = currentLevel(at: Date())
         targetLevel = min(max(value, 0), 1)
         fillStartedAt = reduceMotion ? nil : Date()
     }
@@ -135,7 +143,7 @@ struct WaveShape: Shape {
         var path = Path()
         path.move(to: CGPoint(x: 0, y: rect.height))
         path.addLine(to: CGPoint(x: 0, y: surfaceY))
-        for x in stride(from: 0.0, through: Double(rect.width), by: 0.5) {
+        for x in stride(from: 0.0, through: Double(rect.width), by: 2) {
             let y = surfaceY + sin((x / wavelength) + phase) * amplitude
             path.addLine(to: CGPoint(x: x, y: y))
         }

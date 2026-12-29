@@ -3,6 +3,7 @@ import SwiftUI
 /// Écran de connexion au compte Stellantis (Citroën).
 struct LoginView: View {
     @Bindable var model: DashboardModel
+    @State private var showsDiagnostics = false
 
     var body: some View {
         ZStack {
@@ -19,7 +20,7 @@ struct LoginView: View {
 
                 VStack(spacing: 8) {
                     Text("myCar")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
+                        .font(.largeTitle.weight(.semibold))
                     Text("Connectez-vous à votre compte Citroën pour accéder à votre véhicule.")
                         .font(.subheadline)
                         .foregroundStyle(Theme.textSecondary)
@@ -40,8 +41,8 @@ struct LoginView: View {
                         Text(model.isLoading ? "Connexion…" : "Se connecter")
                             .fontWeight(.semibold)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .foregroundStyle(.black)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .buttonStyle(.glassProminent)
                 .disabled(model.isLoading)
@@ -53,12 +54,16 @@ struct LoginView: View {
                         .multilineTextAlignment(.center)
                 }
 
-                DebugLogView(log: NetworkDebugLog.shared.text) {
-                    NetworkDebugLog.shared.clear()
+                if model.errorMessage != nil {
+                    Button("Voir le diagnostic") { showsDiagnostics = true }
+                        .font(.footnote)
+                        .frame(minHeight: 44)
                 }
             }
             .padding(28)
+            .frame(maxWidth: 520)
         }
+        .sheet(isPresented: $showsDiagnostics) { DiagnosticsView() }
     }
 }
 
