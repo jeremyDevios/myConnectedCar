@@ -22,11 +22,6 @@ enum Formatting {
         return value.formatted(.number.precision(.fractionLength(1)))
     }
 
-    static func voltage(_ value: Double?) -> String {
-        guard let value else { return "—" }
-        return value.formatted(.number.precision(.fractionLength(1)))
-    }
-
     /// Consommation électrique brute (Wh/100 km) → kWh/100 km.
     static func electricConsumption(_ raw: Double?) -> String {
         guard let raw else { return "—" }

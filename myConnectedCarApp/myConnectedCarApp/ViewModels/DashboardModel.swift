@@ -53,7 +53,7 @@ final class DashboardModel {
     private(set) var outsideTemperature: Double?
     private(set) var mileage: Double?
     private(set) var isPreconditioningActive: Bool?
-    private(set) var serviceBatteryVoltage: Double?
+    private(set) var serviceBatteryLevel: Double?
     private(set) var chargingLimitPercent: Int?
     private(set) var isLocked: Bool?
     private(set) var areDoorsClosed: Bool?
@@ -232,7 +232,7 @@ final class DashboardModel {
             if let latest {
                 lastTripDistance = latest.distance
                 lastTripDuration = latest.duration
-                lastTripAvgSpeed = latest.kinetic?.avgSpeed.map { $0 * 3.6 }
+                lastTripAvgSpeed = latest.averageSpeedKmh
                 lastTripConsumption = latest.energyConsumptions?.first { $0.type == "Electric" }?.avgConsumption
                 lastTripFuelConsumption = latest.energyConsumptions?.first { $0.type == "Fuel" }?.avgConsumption
             }
@@ -296,7 +296,7 @@ final class DashboardModel {
         outsideTemperature = status.outsideTemperature
         mileage = status.mileageKm
         isPreconditioningActive = status.isPreconditioningActive
-        serviceBatteryVoltage = status.serviceBatteryVoltage
+        serviceBatteryLevel = status.serviceBatteryLevel
         chargingLimitPercent = status.chargingLimitPercent
         isLocked = status.isLocked
         areDoorsClosed = status.areDoorsClosed
@@ -396,7 +396,7 @@ final class DashboardModel {
         outsideTemperature = nil
         mileage = nil
         isPreconditioningActive = nil
-        serviceBatteryVoltage = nil
+        serviceBatteryLevel = nil
         chargingLimitPercent = nil
         isLocked = nil
         areDoorsClosed = nil

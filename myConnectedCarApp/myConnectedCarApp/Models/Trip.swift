@@ -39,10 +39,20 @@ struct Trip: Codable {
     var identifier: String { id ?? "\(startedAt ?? "")-\(distance ?? 0)" }
 
     var startedDate: Date? { ISO8601DateParser.parse(startedAt) }
+
+    /// Vitesse moyenne en km/h, calculée depuis la distance et la durée : l'unité
+    /// d'`avgSpeed` dépend du véhicule. À défaut, `avgSpeed` est supposé en km/h
+    /// (cas constaté sur la C5 de test).
+    var averageSpeedKmh: Double? {
+        if let distance, let duration, distance > 0, duration > 0 {
+            return distance / (duration / 3600)
+        }
+        return kinetic?.avgSpeed
+    }
 }
 
 struct TripKinetic: Codable {
-    /// Vitesse moyenne en m/s (×3,6 → km/h).
+    /// Vitesse moyenne brute : m/s ou km/h selon le véhicule. Préférer `Trip.averageSpeedKmh`.
     let avgSpeed: Double?
     /// Vitesse max en km/h.
     let maxSpeed: Double?
