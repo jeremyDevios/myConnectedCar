@@ -156,7 +156,7 @@ struct DashboardView: View {
                      tint: model.outsideTemperature ?? 0 < 10 ? Theme.cool : Theme.heat)
             StatCard(icon: "batteryblock",
                      title: "Batterie 12 V",
-                     value: "\(Formatting.voltage(model.serviceBatteryVoltage)) V",
+                     value: "\(Formatting.percent(model.serviceBatteryLevel)) %",
                      tint: Theme.cool)
             StatCard(icon: "battery.100percent.bolt",
                      title: "Limite de charge",

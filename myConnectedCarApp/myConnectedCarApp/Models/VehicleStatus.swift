@@ -53,8 +53,10 @@ struct VehicleStatus: Decodable {
         guard let e = electricRangeKm, let f = fuelRangeKm else { return electricRangeKm ?? fuelRangeKm }
         return e + f
     }
-    /// Tension de la batterie de servitude (12 V).
-    var serviceBatteryVoltage: Double? { battery?.voltage }
+    /// Niveau de la batterie de servitude (12 V), en %.
+    /// Malgré son nom, le champ `voltage` de l'API contient un pourcentage
+    /// (même interprétation que l'intégration Home Assistant de référence).
+    var serviceBatteryLevel: Double? { battery?.voltage }
     var charging: ElectricCharging? { electric?.ext?.electric?.charging }
     var batteryHealth: BatteryHealth? { electric?.ext?.electric?.battery?.health }
     var batteryLoad: BatteryLoad? { electric?.ext?.electric?.battery?.load }
