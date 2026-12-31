@@ -4,7 +4,7 @@ import Foundation
 /// S'active avec l'argument de lancement `-demo <scénario>`, en Debug uniquement.
 enum DemoMode {
     enum Scenario: String {
-        case parked, charging, warnings, offline, denied, slow
+        case parked, charging, empty, warnings, offline, denied, slow
     }
 
     static let scenario: Scenario? = {
@@ -57,12 +57,14 @@ final class DemoClient: APIClient {
         let charging = isCharging
             ? #"{"status":"InProgress","plugged":true,"chargingMode":"Slow","chargingRate":18,"remainingTime":"PT1H25M","type":"Partial"}"#
             : #"{"status":"Disconnected","plugged":false,"chargingMode":"No","chargingRate":0,"remainingTime":"PT0S","type":"Partial"}"#
+        // Batterie vide : reproduit le défaut du serveur (« 100 % » avec 0 km).
+        let battery = scenario == .empty ? #""level":100,"autonomy":0"# : #""level":72,"autonomy":38"#
         // `Finished` : valeur absente de nos énumérations, elle ne doit pas casser le décodage.
         return try await respond("""
         {"updatedAt":"\(date(hoursAgo: isCharging ? 0.1 : 26))",
          "battery":{"voltage":82},"environment":{"air":{"temp":8}},
          "energies":[
-          {"type":"Electric","level":72,"autonomy":38,"extension":{"electric":{
+          {"type":"Electric",\(battery),"extension":{"electric":{
             "battery":{"health":{"capacity":94,"resistance":96}},"charging":\(charging)}}},
           {"type":"Fuel","level":64,"autonomy":420,"extension":{"fuel":{"consumptions":{"total":150000}}}}],
          "preconditioning":{"airConditioning":{"status":"Finished"}},

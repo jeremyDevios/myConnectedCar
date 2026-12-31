@@ -71,6 +71,7 @@ Pour développer l'interface sans compte ni véhicule, ajoutez un argument de la
 |---|---|
 | `-demo parked` | Véhicule à l'arrêt, débranché |
 | `-demo charging` | Charge en cours |
+| `-demo empty` | Batterie vide, que le serveur annonce à 100 % |
 | `-demo warnings` | Historique des trajets indisponible |
 | `-demo offline` | Pas de connexion |
 | `-demo slow` | Réponses lentes |

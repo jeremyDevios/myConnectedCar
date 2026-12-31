@@ -33,32 +33,6 @@ enum Theme {
     static let textPrimary = Color.white
     static let textSecondary = Color.white.opacity(0.6)
 
-    /// Couleur « unique » de la batterie selon le niveau (0…1) :
-    /// rouge (0–10 %), orange (10–25 %), jaune (25–50 %), bleu (50–100 %),
-    /// avec transitions dégradées entre les zones.
-    static func batteryColor(level: Double) -> Color {
-        let level = min(max(level, 0), 1)
-        let stops: [(level: Double, rgb: (r: Double, g: Double, b: Double))] = [
-            (0.00, (0.96, 0.34, 0.29)),  // rouge
-            (0.10, (0.96, 0.34, 0.29)),  // rouge (fin de zone)
-            (0.25, (0.98, 0.55, 0.15)),  // orange
-            (0.50, (1.00, 0.86, 0.20)),  // jaune
-            (0.55, (0.30, 0.70, 1.00)),  // bleu électrique (transition courte jaune → bleu)
-            (1.00, (0.30, 0.70, 1.00)),  // bleu électrique
-        ]
-        for i in 0..<(stops.count - 1) {
-            let start = stops[i]
-            let end = stops[i + 1]
-            if level <= end.level {
-                let span = max(end.level - start.level, 0.0001)
-                let t = (level - start.level) / span
-                return Color(
-                    red: start.rgb.r + (end.rgb.r - start.rgb.r) * t,
-                    green: start.rgb.g + (end.rgb.g - start.rgb.g) * t,
-                    blue: start.rgb.b + (end.rgb.b - start.rgb.b) * t
-                )
-            }
-        }
-        return Color(red: 0.30, green: 0.70, blue: 1.00)
-    }
+    /// Couleur « unique » de la batterie selon le niveau (0…1).
+    static func batteryColor(level: Double) -> Color { BatteryPalette.color(level: level) }
 }

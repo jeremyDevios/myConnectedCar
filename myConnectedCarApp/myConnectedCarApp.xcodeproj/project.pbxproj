@@ -63,6 +63,7 @@
 		3FD5CB8530CAD547007A2C94 /* Exceptions for "myConnectedCarApp" folder in "myConnectedCarWidget" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				DesignSystem/BatteryPalette.swift,
 				Support/WidgetSnapshotStore.swift,
 			);
 			target = 000000000000000100000001 /* myConnectedCarWidget */;
