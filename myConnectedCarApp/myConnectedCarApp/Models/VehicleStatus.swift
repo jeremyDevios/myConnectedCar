@@ -31,7 +31,16 @@ struct VehicleStatus: Decodable {
     }
 
     /// Niveau de batterie / état de charge, en %.
-    var stateOfCharge: Double? { electric?.level }
+    ///
+    /// Batterie vide, le serveur Stellantis envoie parfois « 100 % » avec 0 km d'autonomie
+    /// (défaut connu, corrigé de la même façon par l'intégration Home Assistant de référence).
+    /// Les deux valeurs viennent de la même réponse : sans autonomie, le niveau reste tel quel.
+    /// Une charge terminée est exclue : là, c'est l'autonomie qui n'est pas encore à jour.
+    var stateOfCharge: Double? {
+        guard let level = electric?.level else { return nil }
+        if level > 90, electric?.autonomy == 0, charging?.status != .finished { return 0 }
+        return level
+    }
     /// Autonomie électrique, en km.
     var electricRangeKm: Double? { electric?.autonomy }
     /// Énergie résiduelle, en kWh (véhicules 100 % électriques surtout).

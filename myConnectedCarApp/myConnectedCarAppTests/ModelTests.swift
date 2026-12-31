@@ -25,6 +25,33 @@ struct DecodingTests {
         #expect(value.chargingLimitPercent == 80)
     }
 
+    /// Batterie vide, le serveur annonce parfois 100 % avec 0 km.
+    @Test(arguments: [
+        (#""level":100,"autonomy":0"#, "Disconnected", 0),
+        (#""level":100,"autonomy":0"#, "InProgress", 0),
+        (#""level":100,"autonomy":0"#, "Finished", 100),
+        (#""level":100,"autonomy":45"#, "Disconnected", 100),
+        (#""level":100"#, "Disconnected", 100),
+        (#""level":4,"autonomy":0"#, "Disconnected", 4)
+    ] as [(String, String, Double)])
+    func emptyBatteryReportedAsFull(values: String, charging: String, expected: Double) throws {
+        let value = try status("""
+        {"energies":[{"type":"Electric",\(values),
+          "extension":{"electric":{"charging":{"status":"\(charging)"}}}}]}
+        """)
+        #expect(value.stateOfCharge == expected)
+    }
+
+    @Test func batteryIsRedWhenLowAndBlueWhenHigh() {
+        let red = BatteryPalette.components(level: 0)
+        let blue = BatteryPalette.components(level: 1)
+        #expect(BatteryPalette.components(level: 0.15) == red)
+        #expect(BatteryPalette.components(level: 0.16) != red)
+        #expect(BatteryPalette.components(level: 0.59) != blue)
+        #expect(BatteryPalette.components(level: 0.60) == blue)
+        #expect(red.red > red.blue && blue.blue > blue.red)
+    }
+
     @Test(arguments: [
         (["Locked"], true), (["SuperLocked"], true), (["Unlocked"], false),
         (["DriverDoorUnlocked"], false), (["RearDoorsLocked"], nil)

@@ -33,12 +33,13 @@ struct LiquidTankView: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || scenePhase != .active)) { context in
+        TimelineView(.animation(minimumInterval: charging ? 1 / 60 : 1 / 30, paused: reduceMotion || scenePhase != .active)) { context in
             let time = context.date.timeIntervalSinceReferenceDate
             let phase = reduceMotion ? 0 : time * 2.0
             let displayLevel = currentLevel(at: context.date)
             // Vague amortie près du vide et du plein, pour ne pas fausser la lecture.
             let swell = min(1, min(displayLevel, 1 - displayLevel) * 8)
+            let surface = WaveShape(progress: displayLevel, phase: phase + .pi * 0.6, amplitude: 2.5 * swell)
 
             VStack(spacing: 3) {
                 if showsTerminal {
@@ -61,11 +62,11 @@ struct LiquidTankView: View {
                     // Couche avant (principale)
                     Rectangle()
                         .fill(color)
-                        .clipShape(WaveShape(progress: displayLevel, phase: phase + .pi * 0.6, amplitude: 2.5 * swell))
+                        .clipShape(surface)
 
                     // Bulles pendant la charge
                     if charging {
-                        BubblesView(time: time, level: displayLevel)
+                        BubblesView(time: time, surface: surface)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -135,17 +136,19 @@ struct WaveShape: Shape {
     var phase: Double      // décalage animé
     var amplitude: Double  // hauteur de la vague
 
-    func path(in rect: CGRect) -> Path {
-        let progress = min(max(progress, 0), 1)
-        let surfaceY = (1 - progress) * rect.height
-        let wavelength = rect.width / 1.4
+    /// Hauteur de la surface à l'abscisse `x`.
+    nonisolated func surfaceY(at x: Double, in size: CGSize) -> Double {
+        let level = min(max(progress, 0), 1)
+        let wavelength = size.width / 1.4
+        return (1 - level) * size.height + sin(x / wavelength + phase) * amplitude
+    }
 
+    func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: 0, y: rect.height))
-        path.addLine(to: CGPoint(x: 0, y: surfaceY))
+        path.addLine(to: CGPoint(x: 0, y: surfaceY(at: 0, in: rect.size)))
         for x in stride(from: 0.0, through: Double(rect.width), by: 2) {
-            let y = surfaceY + sin((x / wavelength) + phase) * amplitude
-            path.addLine(to: CGPoint(x: x, y: y))
+            path.addLine(to: CGPoint(x: x, y: surfaceY(at: x, in: rect.size)))
         }
         path.addLine(to: CGPoint(x: rect.width, y: rect.height))
         path.closeSubpath()
@@ -153,27 +156,67 @@ struct WaveShape: Shape {
     }
 }
 
-/// Bulles qui montent dans le liquide (pendant la charge).
+/// Bulles qui montent dans le liquide (pendant la charge) et s'effacent sous la surface.
 struct BubblesView: View {
     let time: TimeInterval
-    let level: Double
+    let surface: WaveShape
+
+    private let count = 12
 
     var body: some View {
         Canvas { context, size in
-            let liquidHeight = size.height * level
-            let count = 14
-            for i in 0..<count {
-                let t = Double(i) / Double(count)
-                let riseSpeed = 0.2 + t * 0.15
-                let cycle = (time * riseSpeed + t).truncatingRemainder(dividingBy: 1.0)
-                let y = size.height - cycle * liquidHeight
-                let x = (t * 0.9 + 0.05) * size.width + CGFloat(sin(time * 1.6 + Double(i))) * 4
-                let radius = 1.5 + t * 2.5
-                let opacity = 0.2 + 0.4 * (1 - cycle)
-                let rect = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
-                context.fill(Path(ellipseIn: rect), with: .color(.white.opacity(opacity)))
+            // Rien ne dépasse du liquide, même dans le creux d'une vague.
+            context.clip(to: surface.path(in: CGRect(origin: .zero, size: size)))
+            for index in 0..<count {
+                draw(index, in: size, context: context)
             }
         }
         .allowsHitTesting(false)
     }
+
+    private func draw(_ index: Int, in size: CGSize, context: GraphicsContext) {
+        // Moins de bulles quand il y a peu de liquide ; elles apparaissent en fondu.
+        let presence = min(max(surface.progress * Double(count) * 1.6 + 2 - Double(index), 0), 1)
+        guard presence > 0 else { return }
+
+        // La durée de montée ne dépend pas du niveau : sinon les bulles sauteraient
+        // pendant l'animation de remplissage.
+        let duration = 2.6 + scatter(index, 1) * 2.0
+        let ascent = time / duration + scatter(index, 2)
+        let cycle = ascent - ascent.rounded(.down)
+        // Nouvelle colonne à chaque montée. Modulo : `sin` d'un très grand nombre perd en précision.
+        let run = Int(ascent.rounded(.down).truncatingRemainder(dividingBy: 997))
+
+        let radius = (1.1 + scatter(index, 3) * 1.7) * (0.7 + 0.3 * cycle)
+        let sway = sin(cycle * 2 * .pi + Double(index)) * 1.8
+        let margin = radius + 3
+        let x = margin + scatter(index, 4 + run) * max(size.width - 2 * margin, 0) + sway
+
+        let top = surface.surfaceY(at: x, in: size) + radius + 1
+        let bottom = size.height + radius
+        guard bottom > top else { return }
+        let y = bottom - cycle * (bottom - top)
+
+        // Invisible au début et à la fin du cycle : la boucle ne se voit pas.
+        let fade = min(1, cycle / 0.15) * min(1, (1 - cycle) / 0.25)
+        let bubble = CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)
+        context.fill(Path(ellipseIn: bubble), with: .color(.white.opacity(0.55 * fade * presence)))
+    }
+
+    /// Valeur pseudo-aléatoire stable dans 0..<1.
+    private func scatter(_ index: Int, _ salt: Int) -> Double {
+        let value = sin(Double(index) * 12.9898 + Double(salt) * 78.233) * 43758.5453
+        return value - value.rounded(.down)
+    }
+}
+
+#Preview("Niveaux en charge") {
+    HStack(spacing: 14) {
+        ForEach([0.05, 0.15, 0.3, 0.45, 0.6, 0.9], id: \.self) { level in
+            LiquidBatteryView(level: level, isCharging: true)
+                .frame(width: 42, height: 104)
+        }
+    }
+    .padding(40)
+    .background(Theme.background)
 }
