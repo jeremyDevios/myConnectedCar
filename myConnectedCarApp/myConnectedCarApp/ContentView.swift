@@ -24,7 +24,7 @@ struct ContentView: View {
             if let island, model.isAuthenticated {
                 SyncBanner(state: model.syncState, warnings: model.secondaryWarnings, island: island,
                            isCoveringStatusBar: $islandCoversStatusBar) {
-                    Task { await model.load() }
+                    Task { await model.recoverFromFailure() }
                 }
                 .ignoresSafeArea()
             }
@@ -33,6 +33,9 @@ struct ContentView: View {
         // Au niveau racine : la synchro continue aussi sur les écrans poussés (Trajets).
         .task(id: model.isAuthenticated && scenePhase == .active) {
             if model.isAuthenticated, scenePhase == .active { await model.runAutoSync() }
+        }
+        .task(id: model.isAuthenticated && scenePhase == .active) {
+            if model.isAuthenticated, scenePhase == .active { await model.resyncWhenNetworkReturns() }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { model.refreshAuthentication() }

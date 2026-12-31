@@ -22,7 +22,7 @@ struct DashboardView: View {
             .overlay(alignment: .bottom) {
                 if showsSyncBanner {
                     SyncBanner(state: model.syncState, warnings: model.secondaryWarnings) {
-                        Task { await model.load() }
+                        Task { await model.recoverFromFailure() }
                     }
                 }
             }

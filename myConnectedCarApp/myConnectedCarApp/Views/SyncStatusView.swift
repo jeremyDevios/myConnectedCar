@@ -233,7 +233,7 @@ struct SyncBanner: View {
             if island != nil { Spacer(minLength: 0) }
 
             if isFailure {
-                Button("Réessayer", action: retry)
+                Button(needsLogin ? "Se reconnecter" : "Réessayer", action: retry)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.fuel)
                     .frame(minHeight: 44)
@@ -249,6 +249,11 @@ struct SyncBanner: View {
         }
         .foregroundStyle(Theme.textPrimary)
         .buttonStyle(.plain)
+    }
+
+    private var needsLogin: Bool {
+        if case .failure(_, needsLogin: true) = state { return true }
+        return false
     }
 
     private var isFailure: Bool {
@@ -287,7 +292,7 @@ struct SyncBanner: View {
 
     private var detail: String? {
         switch state {
-        case .failure(let reason): return reason
+        case .failure(let reason, _): return reason
         case .success where !warnings.isEmpty: return warnings.joined(separator: "\n")
         default: return nil
         }

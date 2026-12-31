@@ -29,6 +29,9 @@ enum AppConfig {
     /// `nil` tant qu'aucun modèle n'est hébergé → l'image officielle s'affiche.
     static let carModelURL: URL? = nil
 
+    /// Attente maximale sans réponse du serveur (60 s par défaut sur iOS).
+    static let requestTimeout: TimeInterval = 30
+
     static var clientID: String { Secrets.clientID }
     static var clientSecret: String { Secrets.clientSecret }
 

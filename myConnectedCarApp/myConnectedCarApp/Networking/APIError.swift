@@ -44,6 +44,13 @@ extension Error {
         }
     }
 
+    /// Refus persistant malgré le renouvellement du jeton : seule une reconnexion peut aider.
+    var isAccessDenied: Bool {
+        if case APIError.http(401, _) = self { return true }
+        if case APIError.http(403, _) = self { return true }
+        return false
+    }
+
     /// `URLSession` signale une annulation par `URLError.cancelled`, pas par `CancellationError`.
     var isCancellation: Bool {
         self is CancellationError || (self as? URLError)?.code == .cancelled
