@@ -18,6 +18,13 @@
 			remoteGlobalIDString = 000000000000000100000001;
 			remoteInfo = myConnectedCarWidget;
 		};
+		000000000000000170000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 000000000000000000000000 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 000000000000000100000000;
+			remoteInfo = myConnectedCarApp;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -35,6 +42,7 @@
 /* Begin PBXFileReference section */
 		000000000000000000000120 /* myConnectedCarApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = myConnectedCarApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		000000000000000000000121 /* myConnectedCarWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = myConnectedCarWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		000000000000000000000122 /* myConnectedCarAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = myConnectedCarAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -52,6 +60,13 @@
 			);
 			target = 000000000000000100000001 /* myConnectedCarWidget */;
 		};
+		3FD5CB8530CAD547007A2C94 /* Exceptions for "myConnectedCarApp" folder in "myConnectedCarWidget" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Support/WidgetSnapshotStore.swift,
+			);
+			target = 000000000000000100000001 /* myConnectedCarWidget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -59,6 +74,7 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
 				3FD5CB8530CAD547007A2C92 /* Exceptions for "myConnectedCarApp" folder in "myConnectedCarApp" target */,
+				3FD5CB8530CAD547007A2C94 /* Exceptions for "myConnectedCarApp" folder in "myConnectedCarWidget" target */,
 			);
 			path = myConnectedCarApp;
 			sourceTree = "<group>";
@@ -69,6 +85,11 @@
 				3FD5CB8530CAD547007A2C93 /* Exceptions for "myConnectedCarWidget" folder in "myConnectedCarWidget" target */,
 			);
 			path = myConnectedCarWidget;
+			sourceTree = "<group>";
+		};
+		000000000000000000000012 /* myConnectedCarAppTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = myConnectedCarAppTests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -84,6 +105,11 @@
 			files = (
 			);
 		};
+		000000000000000130000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -92,6 +118,7 @@
 			children = (
 				000000000000000000000010 /* myConnectedCarApp */,
 				000000000000000000000011 /* myConnectedCarWidget */,
+				000000000000000000000012 /* myConnectedCarAppTests */,
 				000000000000000000000020 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -101,6 +128,7 @@
 			children = (
 				000000000000000000000120 /* myConnectedCarApp.app */,
 				000000000000000000000121 /* myConnectedCarWidget.appex */,
+				000000000000000000000122 /* myConnectedCarAppTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -148,6 +176,27 @@
 			productReference = 000000000000000000000121 /* myConnectedCarWidget.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		000000000000000100000002 /* myConnectedCarAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 000000000000000110000002 /* Build configuration list for PBXNativeTarget "myConnectedCarAppTests" */;
+			buildPhases = (
+				000000000000000120000002 /* Sources */,
+				000000000000000130000002 /* Frameworks */,
+				000000000000000140000002 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				000000000000000180000002 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				000000000000000000000012 /* myConnectedCarAppTests */,
+			);
+			name = myConnectedCarAppTests;
+			productName = myConnectedCarAppTests;
+			productReference = 000000000000000000000122 /* myConnectedCarAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -164,13 +213,17 @@
 					000000000000000100000001 = {
 						CreatedOnToolsVersion = 26.3;
 					};
+					000000000000000100000002 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = 000000000000000100000000;
+					};
 				};
 			};
 			buildConfigurationList = 000000000000000010000000 /* Build configuration list for PBXProject "myConnectedCarApp" */;
-			developmentRegion = en;
+			developmentRegion = fr;
 			hasScannedForEncodings = 0;
 			knownRegions = (
-				en,
+				fr,
 				Base,
 			);
 			mainGroup = 000000000000000000000001;
@@ -182,6 +235,7 @@
 			targets = (
 				000000000000000100000000 /* myConnectedCarApp */,
 				000000000000000100000001 /* myConnectedCarWidget */,
+				000000000000000100000002 /* myConnectedCarAppTests */,
 			);
 		};
 /* End PBXProject section */
@@ -193,6 +247,11 @@
 			);
 		};
 		000000000000000140000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		000000000000000140000002 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -210,6 +269,11 @@
 			files = (
 			);
 		};
+		000000000000000120000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -217,6 +281,11 @@
 			isa = PBXTargetDependency;
 			target = 000000000000000100000001 /* myConnectedCarWidget */;
 			targetProxy = 000000000000000170000000 /* PBXContainerItemProxy */;
+		};
+		000000000000000180000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 000000000000000100000000 /* myConnectedCarApp */;
+			targetProxy = 000000000000000170000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -359,7 +428,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = myConnectedCarApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = MCT3W63JGW;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
@@ -402,7 +471,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = myConnectedCarWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = MCT3W63JGW;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = myConnectedCarWidget/Info.plist;
@@ -426,13 +495,36 @@
 			};
 			name = Debug;
 		};
+		000000000000000111000002 /* Debug configuration for PBXNativeTarget "myConnectedCarAppTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MCT3W63JGW;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.01;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vizualy.myConnectedCarApp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/myConnectedCarApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/myConnectedCarApp";
+			};
+			name = Debug;
+		};
 		000000000000000112000000 /* Release configuration for PBXNativeTarget "myConnectedCarApp" */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = myConnectedCarApp.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = MCT3W63JGW;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_PREVIEWS = YES;
@@ -475,7 +567,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = myConnectedCarWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = MCT3W63JGW;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = myConnectedCarWidget/Info.plist;
@@ -496,6 +588,29 @@
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2,7";
+			};
+			name = Release;
+		};
+		000000000000000112000002 /* Release configuration for PBXNativeTarget "myConnectedCarAppTests" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = MCT3W63JGW;
+				GENERATE_INFOPLIST_FILE = YES;
+				MARKETING_VERSION = 1.01;
+				PRODUCT_BUNDLE_IDENTIFIER = app.vizualy.myConnectedCarApp.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = auto;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/myConnectedCarApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/myConnectedCarApp";
 			};
 			name = Release;
 		};
@@ -523,6 +638,14 @@
 			buildConfigurations = (
 				000000000000000111000001 /* Debug configuration for PBXNativeTarget "myConnectedCarWidget" */,
 				000000000000000112000001 /* Release configuration for PBXNativeTarget "myConnectedCarWidget" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		000000000000000110000002 /* Build configuration list for PBXNativeTarget "myConnectedCarAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				000000000000000111000002 /* Debug configuration for PBXNativeTarget "myConnectedCarAppTests" */,
+				000000000000000112000002 /* Release configuration for PBXNativeTarget "myConnectedCarAppTests" */,
 			);
 			defaultConfigurationName = Release;
 		};

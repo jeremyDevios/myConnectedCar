@@ -26,6 +26,8 @@ enum DemoMode {
 }
 
 #if DEBUG
+/// Valeurs fictives : ne jamais y recopier les chiffres d'un vrai véhicule (elles servent
+/// aux captures publiées).
 /// Réponses JSON au format de l'API, décodées par les mêmes modèles que la production.
 @MainActor
 final class DemoClient: APIClient {
@@ -58,13 +60,13 @@ final class DemoClient: APIClient {
         // `Finished` : valeur absente de nos énumérations, elle ne doit pas casser le décodage.
         return try await respond("""
         {"updatedAt":"\(date(hoursAgo: isCharging ? 0.1 : 26))",
-         "battery":{"voltage":87},"environment":{"air":{"temp":12}},
+         "battery":{"voltage":82},"environment":{"air":{"temp":8}},
          "energies":[
-          {"type":"Electric","level":59,"autonomy":20,"extension":{"electric":{
-            "battery":{"health":{"capacity":89,"resistance":92}},"charging":\(charging)}}},
-          {"type":"Fuel","level":97,"autonomy":540,"extension":{"fuel":{"consumptions":{"total":259400}}}}],
+          {"type":"Electric","level":72,"autonomy":38,"extension":{"electric":{
+            "battery":{"health":{"capacity":94,"resistance":96}},"charging":\(charging)}}},
+          {"type":"Fuel","level":64,"autonomy":420,"extension":{"fuel":{"consumptions":{"total":150000}}}}],
          "preconditioning":{"airConditioning":{"status":"Finished"}},
-         "odometer":{"mileage":81367.3},"ignition":{"type":"Stop"},
+         "odometer":{"mileage":42000},"ignition":{"type":"Stop"},
          "doorsState":{"lockedStates":["Locked"],"opening":[{"identifier":"Driver","state":"Closed"}]},
          "alarm":{"status":{"activation":"Inactive"}},
          "lastPosition":{"geometry":{"type":"Point","coordinates":[2.2945,48.8584]}}}
@@ -72,7 +74,7 @@ final class DemoClient: APIClient {
     }
 
     func maintenance(vehicleID: String) async throws -> VehicleMaintenance {
-        try await respond(#"{"mileageBeforeMaintenance":8630,"daysBeforeMaintenance":214}"#)
+        try await respond(#"{"mileageBeforeMaintenance":12000,"daysBeforeMaintenance":180}"#)
     }
 
     func trips(vehicleID: String, since: String?) async throws -> [Trip] {

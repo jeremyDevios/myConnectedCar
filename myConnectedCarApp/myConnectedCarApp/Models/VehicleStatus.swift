@@ -69,11 +69,17 @@ struct VehicleStatus: Decodable {
         return status == .enabled || status == .inProgress
     }
 
-    /// Véhicule verrouillé ?
+    /// Véhicule verrouillé ? Valeurs de l'API : « Locked », « SuperLocked », « Unlocked »
+    /// et des variantes partielles (« DriverDoorUnlocked », « RearDoorsLocked »…).
     var isLocked: Bool? {
         guard let states = doorsState?.lockedStates, !states.isEmpty else { return nil }
-        return states.contains("Locked")
+        if states.contains(where: { $0.hasSuffix("Unlocked") }) { return false }
+        if states.contains("Locked") || states.contains("SuperLocked") { return true }
+        return nil // Un verrouillage partiel seul ne dit rien du reste du véhicule.
     }
+
+    /// Programmes de préchauffage enregistrés sur le véhicule ; `nil` s'ils ne sont pas remontés.
+    var preconditioningPrograms: [PreconditioningProgram]? { preconditioning?.airConditioning?.programs }
 
     /// Toutes les portes/coffre fermés ?
     var areDoorsClosed: Bool? {
@@ -251,13 +257,6 @@ enum PreconditioningStatus: String, Decodable {
     init(from decoder: Decoder) throws {
         self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
     }
-}
-
-struct PreconditioningProgram: Decodable {
-    let day: [Int]?
-    let hour: Int?
-    let minute: Int?
-    let on: Int?
 }
 
 struct DoorsState: Decodable {

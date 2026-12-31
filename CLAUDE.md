@@ -107,6 +107,9 @@ myConnectedCarApp/
 ## État d'avancement
 
 - ✅ Phase 1 (lecture seule) : `App/AppConfig` + `Secrets`, `Models/` (Vehicle, VehicleStatus avec énergie/charge/SoH/préconditionnement), `Networking/` (Keychain, OAuth2 `ASWebAuthenticationSession`, client REST), `ViewModels/DashboardModel`, `ContentView` minimal. **Compile (`xcodebuild build`, simulator).**
-- ⏳ Phase 2 (commandes) : OTP InWebo (RSA-OAEP + AES-ECB) + client MQTT (`mwa.mpsa.com:8885`) pour chauffage/charge.
+- ⏳ Phase 2 (commandes) : préconditionnement écrit (`InWeboOTP`, `RemoteTokenManager`, `RemoteCommandClient`, `ClimateModel` avec confirmation par relecture du statut) mais **jamais validé sur véhicule réel** (OTP, format des programmes). La charge (démarrage, arrêt, programmation) reste à faire.
+- ✅ Tests unitaires : target `myConnectedCarAppTests` (Swift Testing), schéma partagé lancé en `-demo parked`.
+- ✅ Localisation : String Catalogs (`Localizable.xcstrings`) pour l'app et le widget, langue source `fr`.
+- ℹ️ Images du README dans `docs/` : uniquement des captures du mode démo (dépôt public, jamais de données réelles).
 - ✅ Phase 3 (UI lecture) : dashboard animé (anneau batterie + %, autonomie, carte de charge, SoH/température/kilométrage/énergie, préconditionnement), Liquid Glass + thème sombre. `Views/`, `DesignSystem/` (Theme, GlassCard, Formatting).
 - ✅ Widgets (petit / moyen / grand) : target `myConnectedCarWidget`, instantané partagé via App Group (`WidgetSnapshotStore` écrit par `DashboardModel.load()`), jauge « liquide » statique (batterie/essence), état de charge, autonomie. **Compile (`xcodebuild build`, simulator).**

@@ -35,8 +35,8 @@ struct DashboardView: View {
                     climate.message = nil
                 } catch {}
             }
-            .onChange(of: model.isPreconditioningActive, initial: true) { _, newValue in
-                climate.update(isActive: newValue)
+            .onChange(of: model.climateReport, initial: true) { _, report in
+                climate.update(report)
             }
             .sheet(isPresented: $showsClimateActivation) {
                 ClimateActivationView(climate: climate)
@@ -70,6 +70,7 @@ struct DashboardView: View {
                         if model.isPlugged == true || model.isCharging {
                             ChargingStatusCard(status: model.chargingStatus, isPlugged: model.isPlugged,
                                                remainingSeconds: model.remainingChargeSeconds,
+                                               endDate: model.chargeEndDate,
                                                rate: model.chargingRate, mode: model.chargingMode)
                                 .transition(.opacity.combined(with: .scale(scale: 0.97)))
                         }
@@ -143,10 +144,26 @@ struct DashboardView: View {
             .confirmationDialog(climate.isActive ? "Arrêter la climatisation ?" : "Lancer la climatisation ?",
                                 isPresented: $showsClimateConfirmation, titleVisibility: .visible) {
                 Button(climate.isActive ? "Arrêter" : "Lancer") {
-                    Task { await climate.toggle(vin: model.vin, customerID: model.customerID) }
+                    Task {
+                        await climate.toggle(vin: model.vin, customerID: model.customerID,
+                                             programs: model.preconditioningPrograms) {
+                            await model.refreshVehicleStatus()
+                        }
+                    }
                 }
             } message: {
-                Text("La commande est envoyée à votre véhicule.")
+                if model.preconditioningPrograms == nil {
+                    Text("La commande est envoyée à votre véhicule. Vos programmations de préchauffage n'ont pas été reçues : elles pourraient être effacées.")
+                } else {
+                    Text("La commande est envoyée à votre véhicule.")
+                }
+            }
+
+            if climate.isAwaitingConfirmation {
+                Label("En attente de confirmation du véhicule", systemImage: "hourglass")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.textSecondary)
+                    .transition(.opacity)
             }
 
             if let message = climate.message {
@@ -158,6 +175,7 @@ struct DashboardView: View {
             }
         }
         .animation(.smooth, value: climate.message)
+        .animation(.smooth, value: climate.isAwaitingConfirmation)
     }
 
     // MARK: - Trajets
@@ -209,7 +227,7 @@ struct DashboardView: View {
                                   caption: days.map { String(localized: "ou dans \($0) j") }, tint: Theme.batteryAmber))
         } else if let days {
             tiles.append(InfoTile(icon: "wrench.and.screwdriver.fill", title: "Prochain entretien",
-                                  value: "\(days) j", tint: Theme.batteryAmber))
+                                  value: String(localized: "\(days) j"), tint: Theme.batteryAmber))
         }
         if let temperature = model.outsideTemperature {
             tiles.append(InfoTile(icon: "thermometer.medium", title: "Extérieur",

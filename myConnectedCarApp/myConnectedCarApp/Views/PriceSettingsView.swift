@@ -31,7 +31,7 @@ struct PriceSettingsView: View {
                 }
 
                 Section {
-                    field("Sans électrique", text: $referenceText, unit: "L/100 km", prompt: "Auto")
+                    field("Sans électrique", text: $referenceText, unit: "L/100 km", prompt: String(localized: "Auto"))
                 } header: {
                     Text("Calcul de l'économie")
                 } footer: {

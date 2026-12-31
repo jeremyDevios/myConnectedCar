@@ -1,0 +1,57 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "%lld %%" : {
+
+    },
+    "Autonomie totale" : {
+
+    },
+    "Batterie" : {
+
+    },
+    "Batterie, essence, charge et autonomie." : {
+
+    },
+    "Branché" : {
+
+    },
+    "Charge sans doute finie" : {
+
+    },
+    "Chargé" : {
+
+    },
+    "Données du %@" : {
+
+    },
+    "Débranché" : {
+
+    },
+    "En charge" : {
+
+    },
+    "Essence" : {
+
+    },
+    "Fin prévue à %@" : {
+
+    },
+    "Mon véhicule" : {
+
+    },
+    "Ouvrir l'app" : {
+
+    },
+    "myCar" : {
+
+    },
+    "· +%lld km/h" : {
+
+    },
+    "Électrique" : {
+
+    }
+  },
+  "version" : "1.0"
+}

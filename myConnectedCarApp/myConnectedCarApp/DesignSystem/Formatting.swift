@@ -77,11 +77,11 @@ enum Formatting {
         guard let date else { return "—" }
         // Garde-fou : une horloge légèrement en avance ne doit pas afficher de valeur négative.
         let seconds = max(0, Int(Date().timeIntervalSince(date)))
-        if seconds < 60 { return "à l'instant" }
+        if seconds < 60 { return String(localized: "à l'instant") }
         let minutes = seconds / 60
-        if minutes < 60 { return "il y a \(minutes) min" }
+        if minutes < 60 { return String(localized: "il y a \(minutes) min") }
         let hours = minutes / 60
-        if hours < 24 { return "il y a \(hours) h" }
-        return "il y a \(hours / 24) j"
+        if hours < 24 { return String(localized: "il y a \(hours) h") }
+        return String(localized: "il y a \(hours / 24) j")
     }
 }

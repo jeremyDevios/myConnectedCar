@@ -8,6 +8,15 @@ enum TripPeriod: String, CaseIterable, Identifiable {
     case total = "Tout"
     var id: String { rawValue }
 
+    var shortTitle: String {
+        switch self {
+        case .day1: return String(localized: "24 h")
+        case .week1: return String(localized: "7 j")
+        case .month1: return String(localized: "30 j")
+        case .total: return String(localized: "Tout")
+        }
+    }
+
     var title: String {
         switch self {
         case .day1: return String(localized: "Ces dernières 24 heures")
@@ -40,9 +49,9 @@ enum TripDurationCategory {
 
     var label: String {
         switch self {
-        case .short: return "Court"
-        case .medium: return "Moyen"
-        case .long: return "Long"
+        case .short: return String(localized: "Court")
+        case .medium: return String(localized: "Moyen")
+        case .long: return String(localized: "Long")
         }
     }
 
@@ -125,9 +134,15 @@ struct TripsView: View {
                      history: TripStats(model.trips))
     }
 
-    private enum Tab: String, CaseIterable {
-        case history = "Historique"
-        case statistics = "Statistiques"
+    private enum Tab: CaseIterable {
+        case history, statistics
+
+        var title: String {
+            switch self {
+            case .history: return String(localized: "Historique")
+            case .statistics: return String(localized: "Statistiques")
+            }
+        }
     }
 
     var body: some View {
@@ -158,7 +173,7 @@ struct TripsView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 Picker("Vue", selection: $tab) {
-                    ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    ForEach(Tab.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 240)
@@ -175,7 +190,7 @@ struct TripsView: View {
         return ScrollView {
             LazyVStack(spacing: 12) {
                 Picker("Période", selection: $period) {
-                    ForEach(TripPeriod.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(TripPeriod.allCases) { Text($0.shortTitle).tag($0) }
                 }
                 .pickerStyle(.segmented)
 

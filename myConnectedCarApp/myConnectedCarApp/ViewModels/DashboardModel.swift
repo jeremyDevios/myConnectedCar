@@ -56,6 +56,8 @@ final class DashboardModel {
     private(set) var outsideTemperature: Double?
     private(set) var mileage: Double?
     private(set) var isPreconditioningActive: Bool?
+    /// Programmes de préchauffage à renvoyer avec chaque commande de clim.
+    private(set) var preconditioningPrograms: [PreconditioningProgram]?
     private(set) var serviceBatteryLevel: Double?
     private(set) var chargingLimitPercent: Int?
     private(set) var isLocked: Bool?
@@ -127,6 +129,16 @@ final class DashboardModel {
     var socPercent: Int { Int((stateOfCharge ?? 0).rounded()) }
     var isCharging: Bool { chargingStatus == .inProgress }
 
+    /// Fin de charge estimée. La durée restante est relative à la remontée du véhicule.
+    var chargeEndDate: Date? {
+        guard isCharging, let lastReportedAt, let remainingChargeSeconds, remainingChargeSeconds > 0 else { return nil }
+        return lastReportedAt.addingTimeInterval(remainingChargeSeconds)
+    }
+
+    var climateReport: ClimateReport {
+        ClimateReport(isActive: isPreconditioningActive, reportedAt: lastReportedAt)
+    }
+
     // MARK: - Énergie (panneau « Niveaux d'énergie »)
 
     /// Niveau de carburant normalisé (0…1).
@@ -171,13 +183,6 @@ final class DashboardModel {
     var electricAutonomyFraction: Double {
         guard let electricRange, let total = totalFullRange, total > 0 else { return 0 }
         return min(max(electricRange / total, 0), 1)
-    }
-
-    /// Kilométrage total estimé à partir du carburant consommé,
-    /// avec une consommation fixe de 6 L/100 km.
-    var estimatedTotalKilometers: Double? {
-        guard let liters = totalFuelConsumedLiters else { return nil }
-        return liters / 6.0 * 100
     }
 
     func login() async {
@@ -342,7 +347,7 @@ final class DashboardModel {
             mileageBeforeMaintenance = value.mileageBeforeMaintenance
             daysBeforeMaintenance = value.daysBeforeMaintenance
         } catch {
-            try recordSecondaryWarning("Entretien", error)
+            try recordSecondaryWarning(String(localized: "Entretien"), error)
         }
 
         do {
@@ -351,7 +356,7 @@ final class DashboardModel {
             lastTrip = values.max { ($0.startedDate ?? .distantPast) < ($1.startedDate ?? .distantPast) }
             recentFuelAverage = TripStats(values).fuelPer100
         } catch {
-            try recordSecondaryWarning("Trajets", error)
+            try recordSecondaryWarning(String(localized: "Trajets"), error)
         }
 
         do {
@@ -359,7 +364,7 @@ final class DashboardModel {
             try Task.checkCancellation()
             activeAlertsCount = values.filter { $0.active == true }.count
         } catch {
-            try recordSecondaryWarning("Alertes", error)
+            try recordSecondaryWarning(String(localized: "Alertes"), error)
         }
 
         do {
@@ -367,7 +372,7 @@ final class DashboardModel {
             try Task.checkCancellation()
             customerID = value
         } catch {
-            try recordSecondaryWarning("Commandes à distance", error)
+            try recordSecondaryWarning(String(localized: "Commandes à distance"), error)
         }
     }
 
@@ -376,7 +381,7 @@ final class DashboardModel {
             throw error
         }
         if error is URLError { failedOnNetwork = true }
-        secondaryWarnings.append("\(context) : \(error.userMessage)")
+        secondaryWarnings.append(String(localized: "\(context) : \(error.userMessage)"))
         NetworkDebugLog.shared.record("WARNING \(context): \(error.localizedDescription)")
     }
 
@@ -387,6 +392,7 @@ final class DashboardModel {
         if isSessionExpired(error) {
             StellantisAuth.shared.logout()
             isAuthenticated = false
+            clearWidget() // Des données d'une session expirée ne doivent pas rester affichées.
         }
         NetworkDebugLog.shared.record("ERROR \(context): \(error.localizedDescription)")
     }
@@ -414,6 +420,7 @@ final class DashboardModel {
         outsideTemperature = status.outsideTemperature
         mileage = status.mileageKm
         isPreconditioningActive = status.isPreconditioningActive
+        preconditioningPrograms = status.preconditioningPrograms
         serviceBatteryLevel = status.serviceBatteryLevel
         chargingLimitPercent = status.chargingLimitPercent
         isLocked = status.isLocked
@@ -470,8 +477,31 @@ final class DashboardModel {
             publishWidgetSnapshot()
             NetworkDebugLog.shared.record("BACKGROUND REFRESH succeeded")
         } catch {
+            if isSessionExpired(error) { clearWidget() }
             NetworkDebugLog.shared.record("BACKGROUND REFRESH failed: \(error.localizedDescription)")
         }
+    }
+
+    /// Relit le seul statut du véhicule, pour vérifier l'effet d'une commande.
+    func refreshVehicleStatus() async -> ClimateReport {
+        guard isAuthenticated, !isLoading, let vehicleID else { return climateReport }
+        do {
+            let status = try await client.status(vehicleID: vehicleID)
+            guard isAuthenticated else { return climateReport } // Déconnexion entre-temps.
+            apply(status)
+            publishWidgetSnapshot()
+        } catch {
+            NetworkDebugLog.shared.record("STATUS CHECK failed: \(error.localizedDescription)")
+        }
+        return climateReport
+    }
+
+    private func clearWidget() {
+        guard !DemoMode.isEnabled else { return }
+        WidgetSnapshotStore.clear()
+        #if canImport(WidgetKit)
+        WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
+        #endif
     }
 
     func logout() {
@@ -502,6 +532,7 @@ final class DashboardModel {
         outsideTemperature = nil
         mileage = nil
         isPreconditioningActive = nil
+        preconditioningPrograms = nil
         serviceBatteryLevel = nil
         chargingLimitPercent = nil
         isLocked = nil
@@ -523,10 +554,6 @@ final class DashboardModel {
         syncState = .idle
         secondaryWarnings = []
         errorMessage = nil
-        guard !DemoMode.isEnabled else { return }
-        WidgetSnapshotStore.clear()
-        #if canImport(WidgetKit)
-        WidgetCenter.shared.reloadTimelines(ofKind: Self.widgetKind)
-        #endif
+        clearWidget()
     }
 }

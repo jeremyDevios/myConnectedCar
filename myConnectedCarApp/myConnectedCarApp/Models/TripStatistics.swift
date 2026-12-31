@@ -68,11 +68,16 @@ extension Trip {
 
 /// Pas de temps des graphiques ; chaque fenêtre affiche un nombre fixe de colonnes.
 enum TripGranularity: String, CaseIterable, Identifiable {
-    case day = "Jour"
-    case week = "Semaine"
-    case month = "Mois"
+    case day, week, month
 
     var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .day: return String(localized: "Jour")
+        case .week: return String(localized: "Semaine")
+        case .month: return String(localized: "Mois")
+        }
+    }
     var component: Calendar.Component {
         switch self {
         case .day: return .day

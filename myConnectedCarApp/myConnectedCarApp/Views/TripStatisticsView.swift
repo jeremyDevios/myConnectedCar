@@ -26,7 +26,7 @@ struct TripStatisticsView: View {
         ScrollView {
             VStack(spacing: 16) {
                 Picker("Pas de temps", selection: $granularity) {
-                    ForEach(TripGranularity.allCases) { Text($0.rawValue).tag($0) }
+                    ForEach(TripGranularity.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
 
@@ -356,7 +356,8 @@ struct TripStatisticsView: View {
 
     private func lengthCard(trips: [Trip]) -> some View {
         let groups: [(category: TripDurationCategory, range: String)] = [
-            (.short, "moins de 20 min"), (.medium, "20 à 60 min"), (.long, "plus d'1 h")
+            (.short, String(localized: "moins de 20 min")), (.medium, String(localized: "20 à 60 min")),
+            (.long, String(localized: "plus d'1 h"))
         ]
         let longest = trips.max { ($0.distance ?? 0) < ($1.distance ?? 0) }
         return card("Durée des trajets") {

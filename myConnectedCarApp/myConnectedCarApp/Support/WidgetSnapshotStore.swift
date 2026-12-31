@@ -1,9 +1,7 @@
 import Foundation
 
-/// Instantané minimal des données véhicule, partagé avec le widget via App Group.
-/// Écrit par l'app après chaque rafraîchissement, lu par l'extension widget.
-/// ⚠️ La structure est dupliquée côté widget (`myConnectedCarWidget/WidgetSnapshot.swift`)
-/// car chaque target compile ses propres sources — garder les deux fichiers en phase.
+/// Instantané des données véhicule partagé avec le widget via App Group : écrit par l'app
+/// après chaque rafraîchissement, lu par l'extension. Ce fichier est compilé dans les deux cibles.
 struct WidgetSnapshot: Codable, Equatable {
     var vehicleName: String?
     var stateOfCharge: Double?        // % (0…100)
@@ -16,8 +14,57 @@ struct WidgetSnapshot: Codable, Equatable {
     var remainingChargeSeconds: Double?
     var chargingRateKmH: Int?
     var lastReportedAt: Date?
-    var vehicleID: String?            // app uniquement (cache au lancement)
-    var pictureURL: URL?              // app uniquement
+    var vehicleID: String? = nil      // app uniquement (cache au lancement)
+    var pictureURL: URL? = nil        // app uniquement
+
+    /// Statut local : l'heure de fin prévue est passée sans nouvelle remontée.
+    static let expectedFinished = "ExpectedFinished"
+
+    var socProgress: Double {
+        guard let stateOfCharge else { return 0 }
+        return min(max(stateOfCharge / 100, 0), 1)
+    }
+
+    var fuelProgress: Double {
+        guard let fuelLevel else { return 0 }
+        return min(max(fuelLevel / 100, 0), 1)
+    }
+
+    var socPercent: Int { Int((stateOfCharge ?? 0).rounded()) }
+    var fuelPercent: Int { Int((fuelLevel ?? 0).rounded()) }
+    var isCharging: Bool { chargingStatusRaw == "InProgress" }
+
+    /// La durée restante est relative à la remontée du véhicule, pas à l'affichage.
+    var chargeEndDate: Date? {
+        guard let lastReportedAt, let remainingChargeSeconds, remainingChargeSeconds > 0 else { return nil }
+        return lastReportedAt.addingTimeInterval(remainingChargeSeconds)
+    }
+
+    /// Instantané tel qu'il doit s'afficher à `date` : un widget ne doit pas rester sur
+    /// « En charge » après la fin prévue.
+    func displayed(at date: Date) -> WidgetSnapshot {
+        guard isCharging, let end = chargeEndDate, end <= date else { return self }
+        var copy = self
+        copy.chargingStatusRaw = Self.expectedFinished
+        return copy
+    }
+
+    var chargeStatusLabel: String {
+        if isCharging { return String(localized: "En charge") }
+        if chargingStatusRaw == "Finished" { return String(localized: "Chargé") }
+        if chargingStatusRaw == Self.expectedFinished { return String(localized: "Charge sans doute finie") }
+        if isPlugged == true { return String(localized: "Branché") }
+        return String(localized: "Débranché")
+    }
+
+    static let preview = WidgetSnapshot(
+        vehicleName: "C5 PHEV",
+        stateOfCharge: 73, electricRangeKm: 48,
+        fuelLevel: 60, fuelRangeKm: 520, totalRangeKm: 568,
+        chargingStatusRaw: "InProgress", isPlugged: true,
+        remainingChargeSeconds: 3 * 3600 + 15 * 60, chargingRateKmH: 22,
+        lastReportedAt: Date()
+    )
 }
 
 enum WidgetSnapshotStore {

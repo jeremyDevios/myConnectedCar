@@ -6,7 +6,8 @@ import Network
 /// Flux sécurisé :
 /// 1. OTP InWebo (2FA) → code à usage unique ;
 /// 2. `POST /connectedcar/v4/virtualkey/remoteaccess/token` (grant_type=password,
-///    password=OTP, via le Bearer OAuth + `x-introspect-realm`) → token « remote access » ;
+///    password=OTP, via le Bearer OAuth + `x-introspect-realm`) → token « remote access »,
+///    ensuite conservé et renouvelé par `RemoteTokenManager` ;
 /// 3. Publication MQTT chiffrée (TLS) sur `mwa.mpsa.com:8885`.
 @MainActor
 final class RemoteCommandClient {
@@ -14,59 +15,83 @@ final class RemoteCommandClient {
 
     private init() {}
 
-    /// Récupère le token « remote access » à partir d'un code OTP InWebo.
-    func remoteAccessToken(otpCode: String) async throws -> String {
-        let urlString = AppConfig.apiBaseURL.absoluteString
-            + "/connectedcar/v4/virtualkey/remoteaccess/token?client_id="
-            + AppConfig.clientID
-        var request = URLRequest(url: URL(string: urlString)!)
+    /// Appel brut au point d'entrée des jetons « remote access ».
+    func requestToken(_ body: [String: String]) async throws -> Data {
+        try await requestToken(body, retried: false)
+    }
+
+    private func requestToken(_ body: [String: String], retried: Bool) async throws -> Data {
+        var components = URLComponents(url: AppConfig.connectedCarBaseURL, resolvingAgainstBaseURL: false)
+        components?.path += "/virtualkey/remoteaccess/token"
+        components?.queryItems = [URLQueryItem(name: "client_id", value: AppConfig.clientID)]
+        guard let url = components?.url else { throw APIError.invalidResponse }
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         if let token = StellantisAuth.shared.tokens?.accessToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         request.setValue(AppConfig.brand.realm, forHTTPHeaderField: "x-introspect-realm")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONEncoder().encode(["grant_type": "password", "password": otpCode])
+        request.setValue("application/hal+json", forHTTPHeaderField: "Accept")
+        request.httpBody = try JSONEncoder().encode(body)
 
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? -1
-            let summary = NetworkDebugLog.bodySummary(data)
-            NetworkDebugLog.shared.record("REMOTE TOKEN → HTTP \(code) \(summary)")
-            throw APIError.http(code, summary)
+        guard let http = response as? HTTPURLResponse else { throw APIError.invalidResponse }
+        NetworkDebugLog.shared.record("REMOTE TOKEN (\(body["grant_type"] ?? "?")) → HTTP \(http.statusCode)")
+        if http.statusCode == 401, !retried {
+            try await StellantisAuth.shared.refresh() // Jeton OAuth2 expiré.
+            return try await requestToken(body, retried: true)
         }
-        struct TokenResponse: Decodable { let accessToken: String }
-        return try JSONDecoder().decode(TokenResponse.self, from: data).accessToken
+        guard (200..<300).contains(http.statusCode) else {
+            let summary = NetworkDebugLog.bodySummary(data)
+            NetworkDebugLog.shared.record("REMOTE TOKEN ERROR body: \(summary)")
+            throw APIError.http(http.statusCode, summary)
+        }
+        return data
     }
 
     /// Déclenche / arrête le préconditionnement (clim à distance).
-    func precondition(vin: String, customerID: String, remoteToken: String, activate: Bool) async throws {
+    func precondition(vin: String, customerID: String, activate: Bool,
+                      programs: [String: ThermalProgram]) async throws {
         let topic = "psa/RemoteServices/from/cid/\(customerID)/ThermalPrecond"
-        let payload: [String: Any] = [
+        func send() async throws {
+            let token = try await RemoteTokenManager.shared.accessToken()
+            let payload = Self.preconditioningPayload(vin: vin, customerID: customerID, remoteToken: token,
+                                                      activate: activate, programs: programs)
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            try await MQTTClient.publish(host: "mwa.mpsa.com", port: 8885,
+                                         username: "IMA_OAUTH_ACCESS_TOKEN", password: token,
+                                         topic: topic, payload: json)
+        }
+        do {
+            try await send()
+        } catch MQTTError.refused(let code) where code == 4 || code == 5 {
+            // Jeton refusé avant son échéance : on le renouvelle une fois.
+            RemoteTokenManager.shared.invalidateAccessToken()
+            try await send()
+        }
+    }
+
+    static func preconditioningPayload(vin: String, customerID: String, remoteToken: String,
+                                       activate: Bool, programs: [String: ThermalProgram],
+                                       date: Date = Date(), uuid: UUID = UUID()) -> [String: Any] {
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX")
+        stamp.timeZone = TimeZone(identifier: "UTC")
+        stamp.dateFormat = "yyyyMMddHHmmssSSS"
+        let identifier = uuid.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        return [
             "access_token": remoteToken,
             "customer_id": customerID,
-            "correlation_id": UUID().uuidString.replacingOccurrences(of: "-", with: ""),
-            "req_date": ISO8601DateFormatter().string(from: Date()),
+            "correlation_id": identifier + stamp.string(from: date),
+            "req_date": ISO8601DateFormatter().string(from: date),
             "vin": vin,
             "req_parameters": [
                 "asap": activate ? "activate" : "deactivate",
-                "programs": Self.defaultPreconditioningPrograms
-            ]
+                "programs": programs.mapValues(\.payload)
+            ] as [String: Any]
         ]
-        let jsonData = try JSONSerialization.data(withJSONObject: payload)
-        let json = String(data: jsonData, encoding: .utf8) ?? ""
-        try await MQTTClient.publish(host: "mwa.mpsa.com", port: 8885,
-                                     username: "IMA_OAUTH_ACCESS_TOKEN", password: remoteToken,
-                                     topic: topic, payload: json)
     }
-
-    /// Programmes de préconditionnement par défaut (valeurs « inactif » de l'app officielle).
-    static let defaultPreconditioningPrograms: [String: [String: Any]] = [
-        "program1": ["day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0],
-        "program2": ["day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0],
-        "program3": ["day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0],
-        "program4": ["day": [0, 0, 0, 0, 0, 0, 0], "hour": 34, "minute": 7, "on": 0]
-    ]
 }
 
 nonisolated enum MQTTError: LocalizedError {
@@ -139,7 +164,7 @@ nonisolated enum MQTTClient {
 
     // MARK: - Encodage MQTT 3.1.1
 
-    private static func connectPacket(clientID: String, username: String, password: String) -> Data {
+    static func connectPacket(clientID: String, username: String, password: String) -> Data {
         var payload = Data()
         payload += encodeString(clientID)
         payload += encodeString(username)
@@ -153,7 +178,7 @@ nonisolated enum MQTTClient {
         return packet(type: 0x10, flags: 0x00, body: variableHeader + payload)
     }
 
-    private static func publishPacket(topic: String, payload: String) -> Data {
+    static func publishPacket(topic: String, payload: String) -> Data {
         let body = encodeString(topic) + Data(payload.utf8)
         return packet(type: 0x30, flags: 0x00, body: body)
     }

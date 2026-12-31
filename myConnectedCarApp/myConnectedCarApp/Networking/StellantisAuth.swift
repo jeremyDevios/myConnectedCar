@@ -5,6 +5,7 @@ enum StellantisAuthError: LocalizedError {
     case missingCode
     case missingRefreshToken
     case sessionExpired
+    case cannotStart
 
     var errorDescription: String? {
         switch self {
@@ -14,6 +15,8 @@ enum StellantisAuthError: LocalizedError {
             return String(localized: "Aucun refresh token disponible, reconnectez-vous.")
         case .sessionExpired:
             return String(localized: "Session expirée. Reconnectez-vous à votre compte Citroën.")
+        case .cannotStart:
+            return String(localized: "Impossible d'ouvrir la page de connexion. Réessayez.")
         }
     }
 }
@@ -63,25 +66,35 @@ final class StellantisAuth {
     func authenticate() async throws {
         let url = authorizeURL()
         let code: String = try await withCheckedThrowingContinuation { continuation in
+            // La continuation ne doit être reprise qu'une fois, même si l'échec du démarrage
+            // est aussi signalé au rappel.
+            var isResumed = false
+            func finish(_ result: Result<String, Error>) {
+                guard !isResumed else { return }
+                isResumed = true
+                continuation.resume(with: result)
+            }
             let session = ASWebAuthenticationSession(
                 url: url,
                 callbackURLScheme: AppConfig.brand.urlScheme
             ) { callbackURL, error in
                 if let error {
-                    continuation.resume(throwing: error)
+                    finish(.failure(error))
                     return
                 }
                 guard let callbackURL,
                       let components = URLComponents(url: callbackURL, resolvingAgainstBaseURL: false),
                       let code = components.queryItems?.first(where: { $0.name == "code" })?.value,
                       !code.isEmpty else {
-                    continuation.resume(throwing: StellantisAuthError.missingCode)
+                    finish(.failure(StellantisAuthError.missingCode))
                     return
                 }
-                continuation.resume(returning: code)
+                finish(.success(code))
             }
             session.presentationContextProvider = presentationContextProvider
-            session.start()
+            if !session.start() {
+                finish(.failure(StellantisAuthError.cannotStart))
+            }
         }
         let newTokens = try await tokenRequest([
             "grant_type": "authorization_code",
@@ -130,11 +143,17 @@ final class StellantisAuth {
     func logout() {
         refreshTask?.cancel()
         refreshTask = nil
-        tokens = nil
-        KeychainStore.delete(account: Self.tokenAccount)
+        discardTokens()
     }
 
     // MARK: - Interne
+
+    /// Les jetons de commande à distance appartiennent à la même session.
+    private func discardTokens() {
+        tokens = nil
+        KeychainStore.delete(account: Self.tokenAccount)
+        RemoteTokenManager.shared.clear()
+    }
 
     private func tokenRequest(_ params: [String: String]) async throws -> OAuthTokens {
         var request = URLRequest(url: AppConfig.brand.tokenURL)
@@ -166,8 +185,7 @@ final class StellantisAuth {
             let summary = NetworkDebugLog.bodySummary(data)
             NetworkDebugLog.shared.record("AUTH ERROR body: \(summary)")
             if isInvalidGrant(http.statusCode, data) {
-                tokens = nil
-                KeychainStore.delete(account: Self.tokenAccount)
+                discardTokens()
                 throw StellantisAuthError.sessionExpired
             }
             throw APIError.http(http.statusCode, summary)

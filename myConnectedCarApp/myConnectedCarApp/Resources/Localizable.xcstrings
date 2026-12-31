@@ -1,0 +1,831 @@
+{
+  "sourceLanguage" : "fr",
+  "strings" : {
+    "–" : {
+
+    },
+    "%@ : %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ : %2$@"
+          }
+        }
+      }
+    },
+    "%@ kilomètres" : {
+
+    },
+    "%@ km" : {
+
+    },
+    "%@ km en moyenne" : {
+
+    },
+    "%@ km/h en moyenne" : {
+
+    },
+    "%@ kWh/100 km" : {
+
+    },
+    "%@ L/100 km" : {
+
+    },
+    "%@ litres" : {
+
+    },
+    "%@ litres aux 100 kilomètres" : {
+
+    },
+    "%@, %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@, %2$@"
+          }
+        }
+      }
+    },
+    "%@%@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$@"
+          }
+        }
+      }
+    },
+    "%@%lld %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$lld %3$@"
+          }
+        }
+      }
+    },
+    "%lld" : {
+
+    },
+    "%lld %%" : {
+
+    },
+    "%lld %% au-dessus de votre moyenne" : {
+
+    },
+    "%lld %% des kilomètres en électrique" : {
+
+    },
+    "%lld %% électrique" : {
+
+    },
+    "%lld %% essence" : {
+
+    },
+    "%lld %% plus sobre que votre moyenne" : {
+
+    },
+    "%lld j" : {
+
+    },
+    "€" : {
+
+    },
+    "7 j" : {
+
+    },
+    "20 à 60 min" : {
+
+    },
+    "24 h" : {
+
+    },
+    "30 j" : {
+
+    },
+    "À faire une seule fois. Citroën envoie le code au numéro de votre compte." : {
+
+    },
+    "À l'arrêt" : {
+
+    },
+    "à l'instant" : {
+
+    },
+    "Accès refusé par Citroën (%lld)." : {
+
+    },
+    "Activation réussie. Vous pouvez lancer la climatisation." : {
+
+    },
+    "Activation…" : {
+
+    },
+    "Activée" : {
+
+    },
+    "Activer" : {
+
+    },
+    "Ajoutez le prix du litre et du kWh pour voir vos dépenses et l'économie due à l'électrique." : {
+
+    },
+    "Alarme" : {
+
+    },
+    "Alertes" : {
+
+    },
+    "Alertes actives" : {
+
+    },
+    "Annuler" : {
+
+    },
+    "Arrêter" : {
+
+    },
+    "Arrêter la climatisation" : {
+
+    },
+    "Arrêter la climatisation ?" : {
+
+    },
+    "Aucun événement" : {
+
+    },
+    "Aucun refresh token disponible, reconnectez-vous." : {
+
+    },
+    "Aucun trajet" : {
+
+    },
+    "Aucun trajet enregistré en %@. La comparaison s'affichera quand l'historique couvrira ce mois." : {
+
+    },
+    "Aucun trajet enregistré pour ce véhicule." : {
+
+    },
+    "Aucun trajet sur cette période" : {
+
+    },
+    "Aucun véhicule associé à ce compte." : {
+
+    },
+    "Auto" : {
+
+    },
+    "Autonomie totale" : {
+
+    },
+    "aux 100 km" : {
+
+    },
+    "Batterie" : {
+
+    },
+    "Batterie 12 V" : {
+
+    },
+    "Batterie ou essence" : {
+
+    },
+    "Batteries" : {
+
+    },
+    "Branché" : {
+
+    },
+    "Calcul de l'économie" : {
+
+    },
+    "Carburant" : {
+
+    },
+    "Ces 7 derniers jours" : {
+
+    },
+    "Ces 30 derniers jours" : {
+
+    },
+    "Ces dernières 24 heures" : {
+
+    },
+    "Challenge InWebo invalide (err=%@)." : {
+
+    },
+    "Chargé" : {
+
+    },
+    "Charge en pause" : {
+
+    },
+    "Charge sans doute finie" : {
+
+    },
+    "Charge terminée" : {
+
+    },
+    "Chargement des trajets…" : {
+
+    },
+    "Chargement du véhicule" : {
+
+    },
+    "Chiffrement InWebo impossible." : {
+
+    },
+    "Clim à distance" : {
+
+    },
+    "Code à usage unique indisponible. Réessayez plus tard." : {
+
+    },
+    "Code reçu par SMS" : {
+
+    },
+    "Commande non envoyée : vos programmations de préchauffage sont dans un format inconnu et auraient été effacées." : {
+
+    },
+    "Commande refusée par le serveur (%lld)." : {
+
+    },
+    "Commandes à distance" : {
+
+    },
+    "Connectez-vous à votre compte Citroën pour accéder à votre véhicule." : {
+
+    },
+    "Connexion…" : {
+
+    },
+    "Consommation (L/100 km)" : {
+
+    },
+    "Consommation que la voiture aurait eue sur les kilomètres roulés en électrique. Laissez vide pour l'estimer à partir de vos trajets." : {
+
+    },
+    "consommé au total" : {
+
+    },
+    "Copier" : {
+
+    },
+    "Court" : {
+
+    },
+    "Coût (€)" : {
+
+    },
+    "Coût de l'énergie" : {
+
+    },
+    "D'une année à l'autre" : {
+
+    },
+    "Dans votre moyenne" : {
+
+    },
+    "Date" : {
+
+    },
+    "De %@ à %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "De %1$@ à %2$@"
+          }
+        }
+      }
+    },
+    "Débranché" : {
+
+    },
+    "Demande d'arrêt envoyée au véhicule." : {
+
+    },
+    "Demande de climatisation envoyée au véhicule." : {
+
+    },
+    "Démo : aucune commande envoyée." : {
+
+    },
+    "Depuis le début de l'historique" : {
+
+    },
+    "Dernier trajet" : {
+
+    },
+    "des kilomètres en électrique" : {
+
+    },
+    "Désactivée" : {
+
+    },
+    "Déverrouillé" : {
+
+    },
+    "Diagnostic" : {
+
+    },
+    "Distance" : {
+
+    },
+    "Distance (km)" : {
+
+    },
+    "Données : %@" : {
+
+    },
+    "du 1 au %lld" : {
+
+    },
+    "Durée des trajets" : {
+
+    },
+    "Écart" : {
+
+    },
+    "Économie grâce à l'électrique" : {
+
+    },
+    "Effacer" : {
+
+    },
+    "Électricité" : {
+
+    },
+    "Électricité consommée" : {
+
+    },
+    "Électrique" : {
+
+    },
+    "Électrique · %@" : {
+
+    },
+    "Électrique · %@ km" : {
+
+    },
+    "Électrique (%)" : {
+
+    },
+    "en %lld trajet" : {
+
+    },
+    "en %lld trajets" : {
+
+    },
+    "En attente de confirmation du véhicule" : {
+
+    },
+    "En baisse de %lld %% par rapport à la période précédente" : {
+
+    },
+    "En charge" : {
+
+    },
+    "En hausse de %lld %% par rapport à la période précédente" : {
+
+    },
+    "En marche" : {
+
+    },
+    "Énergie" : {
+
+    },
+    "Enregistrer" : {
+
+    },
+    "Entretien" : {
+
+    },
+    "Envoi de la commande…" : {
+
+    },
+    "Envoi…" : {
+
+    },
+    "Erreur de charge" : {
+
+    },
+    "Erreur du serveur (%lld)." : {
+
+    },
+    "Essence" : {
+
+    },
+    "Essence · %@" : {
+
+    },
+    "Essence · %@ km" : {
+
+    },
+    "Essence (L)" : {
+
+    },
+    "Essence aux 100 km" : {
+
+    },
+    "Essence consommée" : {
+
+    },
+    "Estimation, comparée à %@ L/100 km sans électrique." : {
+
+    },
+    "État de santé" : {
+
+    },
+    "État OTP réinitialisé. Attendez ~24 h avant de réactiver." : {
+
+    },
+    "Extérieur" : {
+
+    },
+    "Fermer" : {
+
+    },
+    "Fin prévue à %@, en attente de nouvelles données" : {
+
+    },
+    "fin vers %@" : {
+
+    },
+    "Finalisation de l'activation InWebo échouée (err=%@)." : {
+
+    },
+    "Finalisation InWebo échouée (err=%@)." : {
+
+    },
+    "Historique" : {
+
+    },
+    "Historique incomplet pour %@" : {
+
+    },
+    "Identifiant client introuvable." : {
+
+    },
+    "Il faudra attendre environ 24 h avant une nouvelle activation." : {
+
+    },
+    "il y a %lld h" : {
+
+    },
+    "il y a %lld j" : {
+
+    },
+    "il y a %lld min" : {
+
+    },
+    "Impossible d'enregistrer l'activation sur cet iPhone." : {
+
+    },
+    "Impossible d'ouvrir la page de connexion. Réessayez." : {
+
+    },
+    "Indiquez 0 pour l'électricité si vous rechargez gratuitement. Le véhicule ne mesure pas les pertes à la recharge : pour les inclure, majorez le prix d'environ 15 %." : {
+
+    },
+    "Information introuvable." : {
+
+    },
+    "Informations du véhicule indisponibles. Synchronisez puis réessayez." : {
+
+    },
+    "Itinéraire" : {
+
+    },
+    "Itinéraire vers le véhicule" : {
+
+    },
+    "Jour" : {
+
+    },
+    "Journal InWebo" : {
+
+    },
+    "Journal réseau" : {
+
+    },
+    "Jours de la semaine" : {
+
+    },
+    "Kilométrage" : {
+
+    },
+    "km" : {
+
+    },
+    "km parcourus" : {
+
+    },
+    "L'historique des trajets enregistré sur cet iPhone sera effacé." : {
+
+    },
+    "L/100" : {
+
+    },
+    "L/100 km" : {
+
+    },
+    "La climatisation est arrêtée." : {
+
+    },
+    "La climatisation est en marche." : {
+
+    },
+    "La commande est envoyée à votre véhicule." : {
+
+    },
+    "La commande est envoyée à votre véhicule. Vos programmations de préchauffage n'ont pas été reçues : elles pourraient être effacées." : {
+
+    },
+    "Lancer" : {
+
+    },
+    "Lancer la climatisation" : {
+
+    },
+    "Lancer la climatisation ?" : {
+
+    },
+    "Le code d'autorisation n'a pas été retourné." : {
+
+    },
+    "Le service Citroën est injoignable." : {
+
+    },
+    "Le service Citroën met trop de temps à répondre." : {
+
+    },
+    "Le véhicule n'a pas confirmé la commande. Vérifiez dans quelques minutes." : {
+
+    },
+    "Le véhicule n'est pas joignable pour le moment." : {
+
+    },
+    "Lente" : {
+
+    },
+    "Les données apparaîtront dès que la synchronisation aboutira." : {
+
+    },
+    "Limite de charge" : {
+
+    },
+    "Litres" : {
+
+    },
+    "Litres consommés" : {
+
+    },
+    "Long" : {
+
+    },
+    "Mise à jour impossible. %@" : {
+
+    },
+    "Modifier les prix" : {
+
+    },
+    "moins de 20 min" : {
+
+    },
+    "Mois" : {
+
+    },
+    "Mois précédent" : {
+
+    },
+    "Mois suivant" : {
+
+    },
+    "Mon véhicule" : {
+
+    },
+    "Moteur" : {
+
+    },
+    "Moyen" : {
+
+    },
+    "Moyenne" : {
+
+    },
+    "Moyenne électrique" : {
+
+    },
+    "Moyenne essence" : {
+
+    },
+    "myCar" : {
+
+    },
+    "Non authentifié." : {
+
+    },
+    "ou dans %lld j" : {
+
+    },
+    "Ouvrant mal fermé" : {
+
+    },
+    "Ouvre l'historique et les statistiques" : {
+
+    },
+    "Ouvre le journal de diagnostic" : {
+
+    },
+    "Ouvre Plans" : {
+
+    },
+    "Pas de connexion Internet." : {
+
+    },
+    "Pas de temps" : {
+
+    },
+    "Période" : {
+
+    },
+    "Période précédente" : {
+
+    },
+    "Période suivante" : {
+
+    },
+    "PIN à 4 chiffres" : {
+
+    },
+    "Plus" : {
+
+    },
+    "plus d'1 h" : {
+
+    },
+    "Plus long : %@ km, le %@" : {
+      "localizations" : {
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Plus long : %1$@ km, le %2$@"
+          }
+        }
+      }
+    },
+    "Pointillés : moyenne de la période, %@ L" : {
+
+    },
+    "Position" : {
+
+    },
+    "Prix de l'énergie" : {
+
+    },
+    "Prochain entretien" : {
+
+    },
+    "Rapide" : {
+
+    },
+    "Recevoir un code par SMS" : {
+
+    },
+    "Réessayer" : {
+
+    },
+    "Réinitialiser" : {
+
+    },
+    "Réinitialiser l'activation" : {
+
+    },
+    "Réinitialiser l'activation ?" : {
+
+    },
+    "Réponse d'activation InWebo invalide (err=%@)." : {
+
+    },
+    "Réponse inattendue du serveur." : {
+
+    },
+    "Réponse InWebo incomplète." : {
+
+    },
+    "Réponse InWebo indéchiffrable." : {
+
+    },
+    "Saisir les prix" : {
+
+    },
+    "Saisissez des nombres positifs, par exemple 1,75." : {
+
+    },
+    "Sans charge" : {
+
+    },
+    "Sans électrique" : {
+
+    },
+    "Se connecter" : {
+
+    },
+    "Se déconnecter" : {
+
+    },
+    "Se déconnecter ?" : {
+
+    },
+    "Se reconnecter" : {
+
+    },
+    "Sem. du %@" : {
+
+    },
+    "Semaine" : {
+
+    },
+    "Service Citroën indisponible (%lld)." : {
+
+    },
+    "Session expirée. Reconnectez-vous à votre compte Citroën." : {
+
+    },
+    "SMS envoyé. Saisissez le code reçu et choisissez un PIN." : {
+
+    },
+    "soit %@ aux 100 km" : {
+
+    },
+    "Statistiques" : {
+
+    },
+    "Surcoût de l'électrique" : {
+
+    },
+    "Synchronisation impossible" : {
+
+    },
+    "Synchronisation partielle" : {
+
+    },
+    "Synchronisation réussie" : {
+
+    },
+    "Synchronisation…" : {
+
+    },
+    "Synchronisé" : {
+
+    },
+    "Synchroniser" : {
+
+    },
+    "Temps au volant" : {
+
+    },
+    "Temps de conduite" : {
+
+    },
+    "Tout" : {
+
+    },
+    "Trajets" : {
+
+    },
+    "Trop de demandes. Réessayez dans quelques minutes." : {
+
+    },
+    "Véhicule" : {
+
+    },
+    "Véhicule indisponible" : {
+
+    },
+    "Verrouillé" : {
+
+    },
+    "Voir en tableau" : {
+
+    },
+    "Voir le diagnostic" : {
+
+    },
+    "Voir toute la période" : {
+
+    },
+    "vs période précédente" : {
+
+    },
+    "Vue" : {
+
+    }
+  },
+  "version" : "1.0"
+}

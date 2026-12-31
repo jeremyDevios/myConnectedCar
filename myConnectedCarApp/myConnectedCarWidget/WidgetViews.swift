@@ -85,7 +85,7 @@ struct DataDateLabel: View {
 
     var body: some View {
         let value = date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
-        Text(compact ? value : "Données du \(value)")
+        Text(compact ? value : String(localized: "Données du \(value)"))
             .font(.caption2)
             .foregroundStyle(isOld ? WidgetTheme.fuelLight : WidgetTheme.textSecondary)
             .monospacedDigit()
@@ -255,13 +255,13 @@ struct MediumWidgetView: View {
         if let snapshot {
             VStack(spacing: 12) {
                 HStack(spacing: 20) {
-                    EnergyColumn(title: "Batterie",
+                    EnergyColumn(title: String(localized: "Batterie"),
                                  percent: snapshot.socPercent,
                                  rangeKm: snapshot.electricRangeKm,
                                  level: snapshot.socProgress,
                                  color: WidgetTheme.batteryColor(level: snapshot.socProgress),
                                  showsTerminal: true)
-                    EnergyColumn(title: "Essence",
+                    EnergyColumn(title: String(localized: "Essence"),
                                  percent: snapshot.fuelPercent,
                                  rangeKm: snapshot.fuelRangeKm,
                                  level: snapshot.fuelProgress,
@@ -310,13 +310,13 @@ struct LargeWidgetView: View {
                 header(snapshot)
 
                 HStack(spacing: 24) {
-                    EnergyColumn(title: "Batterie",
+                    EnergyColumn(title: String(localized: "Batterie"),
                                  percent: snapshot.socPercent,
                                  rangeKm: snapshot.electricRangeKm,
                                  level: snapshot.socProgress,
                                  color: WidgetTheme.batteryColor(level: snapshot.socProgress),
                                  showsTerminal: true)
-                    EnergyColumn(title: "Essence",
+                    EnergyColumn(title: String(localized: "Essence"),
                                  percent: snapshot.fuelPercent,
                                  rangeKm: snapshot.fuelRangeKm,
                                  level: snapshot.fuelProgress,
@@ -341,7 +341,7 @@ struct LargeWidgetView: View {
     private func header(_ snapshot: WidgetSnapshot) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 1) {
-                Text(snapshot.vehicleName ?? "Mon véhicule")
+                Text(snapshot.vehicleName ?? String(localized: "Mon véhicule"))
                     .font(.headline)
                     .foregroundStyle(WidgetTheme.textPrimary)
                     .lineLimit(1)
@@ -387,8 +387,8 @@ struct LargeWidgetView: View {
             }
             CombinedRangeBar(fuelFraction: fuel, electricFraction: electric)
             HStack(spacing: 14) {
-                legend(color: WidgetTheme.fuel, text: "Essence")
-                legend(color: WidgetTheme.electric, text: "Électrique")
+                legend(color: WidgetTheme.fuel, text: String(localized: "Essence"))
+                legend(color: WidgetTheme.electric, text: String(localized: "Électrique"))
             }
         }
     }
