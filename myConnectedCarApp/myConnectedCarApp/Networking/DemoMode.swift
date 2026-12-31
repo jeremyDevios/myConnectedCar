@@ -4,7 +4,7 @@ import Foundation
 /// S'active avec l'argument de lancement `-demo <scénario>`, en Debug uniquement.
 enum DemoMode {
     enum Scenario: String {
-        case parked, charging, warnings, offline, slow
+        case parked, charging, warnings, offline, denied, slow
     }
 
     static let scenario: Scenario? = {
@@ -34,6 +34,7 @@ final class DemoClient: APIClient {
     private func respond<T: Decodable>(_ json: String) async throws -> T {
         try await Task.sleep(for: scenario == .slow ? .seconds(6) : .milliseconds(500))
         if scenario == .offline { throw URLError(.notConnectedToInternet) }
+        if scenario == .denied { throw APIError.http(401, "Unauthorized") }
         return try JSONDecoder().decode(T.self, from: Data(json.utf8))
     }
 

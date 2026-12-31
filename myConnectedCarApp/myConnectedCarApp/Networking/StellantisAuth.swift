@@ -83,11 +83,14 @@ final class StellantisAuth {
             session.presentationContextProvider = presentationContextProvider
             session.start()
         }
-        tokens = try await tokenRequest([
+        let newTokens = try await tokenRequest([
             "grant_type": "authorization_code",
             "code": code,
             "redirect_uri": AppConfig.brand.redirectURI
         ])
+        // Un renouvellement encore en cours ne doit pas écraser les nouveaux jetons.
+        refreshTask?.cancel()
+        tokens = newTokens
         persist()
     }
 
@@ -136,6 +139,7 @@ final class StellantisAuth {
     private func tokenRequest(_ params: [String: String]) async throws -> OAuthTokens {
         var request = URLRequest(url: AppConfig.brand.tokenURL)
         request.httpMethod = "POST"
+        request.timeoutInterval = AppConfig.requestTimeout
         request.setValue(AppConfig.basicAuthHeader, forHTTPHeaderField: "Authorization")
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
 
@@ -177,7 +181,7 @@ final class StellantisAuth {
     }
 
     private func isInvalidGrant(_ statusCode: Int, _ data: Data) -> Bool {
-        guard statusCode == 400,
+        guard statusCode == 400 || statusCode == 401,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let error = object["error"] as? String else { return false }
         return error == "invalid_grant"

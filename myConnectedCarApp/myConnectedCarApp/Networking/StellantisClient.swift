@@ -150,6 +150,7 @@ final class StellantisClient: APIClient {
     ) async throws -> T {
         var request = URLRequest(url: url)
         request.httpMethod = method
+        request.timeoutInterval = AppConfig.requestTimeout
         let usedToken = StellantisAuth.shared.tokens?.accessToken
         if let token = usedToken {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

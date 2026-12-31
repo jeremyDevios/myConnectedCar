@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import Observation
 import AuthenticationServices
 #if canImport(WidgetKit)
@@ -20,7 +21,8 @@ enum DashboardSyncState: Equatable {
     case idle
     case loading
     case success(Date)
-    case failure(String)
+    /// `needsLogin` : réessayer ne suffirait pas, il faut se reconnecter au compte.
+    case failure(String, needsLogin: Bool = false)
 }
 
 /// État de l'app : authentification + données véhicule exposées aux vues.
@@ -80,6 +82,10 @@ final class DashboardModel {
 
     private let client: any APIClient
     private var loadTask: Task<Void, Never>?
+    /// Une reconnexion est en cours : aucune synchronisation ne doit utiliser les anciens jetons.
+    private var isLoggingIn = false
+    /// La dernière synchronisation a échoué, en tout ou partie, faute de réseau.
+    private var failedOnNetwork = false
 
     static var syncInterval: TimeInterval { DemoMode.syncInterval ?? 15 * 60 }
     /// En deçà, un retour au premier plan ne relance pas de synchronisation.
@@ -183,8 +189,11 @@ final class DashboardModel {
         errorMessage = nil
         isLoading = true
         defer { isLoading = false }
+        isLoggingIn = true
+        defer { isLoggingIn = false }
         do {
             try await StellantisAuth.shared.authenticate()
+            isLoggingIn = false
             isAuthenticated = true
             isLoading = false
             syncState = .idle
@@ -201,7 +210,8 @@ final class DashboardModel {
     /// Synchronise maintenant si nécessaire, puis toutes les 15 min tant que la tâche vit
     /// (app au premier plan). iOS gère les réveils en arrière-plan, voir `MyApp`.
     func runAutoSync() async {
-        if let last = lastSyncAttemptAt, Date().timeIntervalSince(last) < Self.minimumResyncDelay {
+        if !failedOnNetwork, let last = lastSyncAttemptAt,
+           Date().timeIntervalSince(last) < Self.minimumResyncDelay {
             NetworkDebugLog.shared.record("AUTO SYNC: données récentes, pas de synchronisation")
         } else {
             await load()
@@ -220,9 +230,44 @@ final class DashboardModel {
         }
     }
 
+    /// Relance la synchronisation dès que le réseau revient, si elle avait échoué faute de
+    /// connexion. Vit aussi longtemps que la tâche appelante (app au premier plan).
+    func resyncWhenNetworkReturns() async {
+        guard !DemoMode.isEnabled else { return }
+        let monitor = NWPathMonitor()
+        var wasOffline = false
+        for await path in monitor {
+            guard path.status == .satisfied else {
+                wasOffline = true
+                continue
+            }
+            guard wasOffline else { continue }
+            wasOffline = false
+            do {
+                // Le réseau est souvent annoncé un peu avant d'être utilisable.
+                try await Task.sleep(for: .seconds(1))
+            } catch {
+                return
+            }
+            await loadTask?.value
+            guard !Task.isCancelled else { return }
+            if failedOnNetwork { await load() }
+        }
+    }
+
+    /// Action du bandeau d'échec : se reconnecter si l'accès est refusé, sinon réessayer.
+    func recoverFromFailure() async {
+        if case .failure(_, needsLogin: true) = syncState {
+            await login()
+        } else {
+            await load()
+        }
+    }
+
     /// Lance une synchronisation, ou attend celle déjà en cours. Le travail vit dans sa propre
     /// tâche : la vue appelante peut disparaître ou relâcher le geste sans l'interrompre.
     func load() async {
+        guard !isLoggingIn else { return }
         if let loadTask {
             await loadTask.value
             return
@@ -236,6 +281,7 @@ final class DashboardModel {
         isLoading = true
         syncState = .loading
         lastSyncAttemptAt = Date()
+        failedOnNetwork = false
         errorMessage = nil
         secondaryWarnings = []
         NetworkDebugLog.shared.record("REFRESH started")
@@ -329,13 +375,15 @@ final class DashboardModel {
         if error.isCancellation || isSessionExpired(error) {
             throw error
         }
+        if error is URLError { failedOnNetwork = true }
         secondaryWarnings.append("\(context) : \(error.userMessage)")
         NetworkDebugLog.shared.record("WARNING \(context): \(error.localizedDescription)")
     }
 
     private func failSync(_ error: Error, context: String) {
         errorMessage = error.userMessage
-        syncState = .failure(error.userMessage)
+        syncState = .failure(error.userMessage, needsLogin: error.isAccessDenied)
+        failedOnNetwork = error is URLError
         if isSessionExpired(error) {
             StellantisAuth.shared.logout()
             isAuthenticated = false
@@ -471,6 +519,7 @@ final class DashboardModel {
         longitude = nil
         lastReportedAt = nil
         lastSyncAttemptAt = nil
+        failedOnNetwork = false
         syncState = .idle
         secondaryWarnings = []
         errorMessage = nil

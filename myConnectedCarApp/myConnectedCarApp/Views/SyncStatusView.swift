@@ -13,11 +13,12 @@ struct DynamicIsland: Equatable {
     }
 }
 
-/// État de la synchronisation. La réussite s'efface seule après 5 s ; un échec reste
-/// affiché jusqu'à une nouvelle tentative ou sa fermeture.
+/// État de la synchronisation. La réussite s'efface seule ; un échec reste affiché
+/// jusqu'à une nouvelle tentative ou sa fermeture.
 ///
 /// Avec une Dynamic Island, une capsule noire sort de l'île : compacte pendant la
-/// synchronisation, déployée pour le résultat. Sinon, bandeau flottant en bas.
+/// synchronisation, petite bulle pour la réussite, panneau large seulement quand il y a
+/// un détail à lire (échec, synchronisation partielle). Sinon, bandeau flottant en bas.
 /// (iOS ne montre pas l'activité en direct d'une app tant qu'elle est à l'écran :
 /// la capsule est donc dessinée par l'app elle-même.)
 struct SyncBanner: View {
@@ -28,16 +29,37 @@ struct SyncBanner: View {
     var isCoveringStatusBar: Binding<Bool> = .constant(false)
     let retry: () -> Void
 
-    static let successDuration: Duration = .seconds(5)
+    private enum IslandLayout {
+        case hidden, compact, bubble, panel
+    }
+
+    /// Largeur de la bulle de réussite : dépasse à peine de l'île, sans toucher à l'heure
+    /// ni aux icônes de la barre d'état.
+    private static let bubbleWidth: CGFloat = 188
 
     @State private var isVisible = false
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion: Bool
 
     private var isShown: Bool { isVisible && state != .idle }
-    private var isExpanded: Bool { isShown && state != .loading }
+
+    private var layout: IslandLayout {
+        guard isShown else { return .hidden }
+        switch state {
+        case .idle: return .hidden
+        case .loading: return .compact
+        case .success: return warnings.isEmpty ? .bubble : .panel
+        case .failure: return .panel
+        }
+    }
+
+    /// Une simple confirmation se lit d'un coup d'œil ; un détail demande plus de temps.
+    private var successDuration: Duration {
+        island != nil && warnings.isEmpty ? .seconds(3) : .seconds(5)
+    }
 
     private var animation: Animation {
-        reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.5, bounce: 0.22)
+        guard !reduceMotion else { return .easeOut(duration: 0.2) }
+        return layout == .bubble ? .spring(duration: 0.55, bounce: 0.38) : .spring(duration: 0.5, bounce: 0.22)
     }
 
     var body: some View {
@@ -51,8 +73,8 @@ struct SyncBanner: View {
         .animation(animation, value: isShown)
         .animation(animation, value: state)
         .task(id: state) { await updateVisibility() }
-        .onChange(of: isExpanded, initial: true) { _, expanded in
-            isCoveringStatusBar.wrappedValue = island != nil && expanded
+        .onChange(of: layout, initial: true) { _, layout in
+            isCoveringStatusBar.wrappedValue = island != nil && layout == .panel
         }
         .onDisappear { isCoveringStatusBar.wrappedValue = false }
         .sensoryFeedback(trigger: state) { _, new in
@@ -68,7 +90,7 @@ struct SyncBanner: View {
             return
         }
         // La tâche repart quand l'écran réapparaît : une réussite déjà ancienne reste masquée.
-        let remaining = Self.successDuration - .seconds(Date().timeIntervalSince(date))
+        let remaining = successDuration - .seconds(Date().timeIntervalSince(date))
         isVisible = remaining > .zero
         guard isVisible else { return }
         AccessibilityNotification.Announcement(message).post()
@@ -82,12 +104,13 @@ struct SyncBanner: View {
 
     private func capsule(_ island: DynamicIsland) -> some View {
         let size = DynamicIsland.size
-        let isCompact = isShown && !isExpanded
+        let layout = self.layout
+        let shape = RoundedRectangle(cornerRadius: cornerRadius(for: layout), style: .continuous)
 
         return VStack(spacing: 0) {
             // Rangée à hauteur de l'île : indicateurs de part et d'autre en mode compact.
             HStack {
-                if isCompact {
+                if layout == .compact {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.electric)
@@ -100,7 +123,10 @@ struct SyncBanner: View {
             .padding(.horizontal, 6)
             .frame(height: size.height)
 
-            if isExpanded {
+            if layout == .bubble {
+                bubbleRow
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.5, anchor: .top).combined(with: .opacity))
+            } else if layout == .panel {
                 row
                     .padding(.horizontal, 20)
                     .padding(.top, 4)
@@ -109,20 +135,63 @@ struct SyncBanner: View {
                     .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .top).combined(with: .opacity))
             }
         }
-        .frame(maxWidth: isExpanded ? .infinity : size.width + (isCompact ? 52 : 0))
+        .frame(maxWidth: maxWidth(for: layout))
         .background(.black)
-        .clipShape(.rect(cornerRadius: isExpanded ? 36 : size.height / 2, style: .continuous))
+        .clipShape(shape)
+        .background {
+            // Halo discret qui détache la bulle noire du fond presque noir.
+            shape
+                .stroke(Theme.batteryGreen, lineWidth: 2)
+                .blur(radius: 5)
+                .opacity(layout == .bubble ? 0.55 : 0)
+        }
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(isCompact ? message : "")
+        .accessibilityLabel(layout == .compact ? message : "")
         .accessibilityIdentifier("sync-island")
         .padding(.horizontal, 11)
         .padding(.top, island.top)
-        // Au repos la capsule se confond avec l'île ; elle s'efface une fois repliée.
-        .opacity(isShown ? 1 : 0)
+        // Au repos la capsule se confond avec l'île : elle s'y replie d'abord, puis s'efface.
+        .animation(isShown || reduceMotion ? .easeOut(duration: 0.1) : .easeOut(duration: 0.15).delay(0.35)) {
+            $0.opacity(isShown ? 1 : 0)
+        }
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
         .frame(maxWidth: .infinity)
+    }
+
+    private func maxWidth(for layout: IslandLayout) -> CGFloat {
+        switch layout {
+        case .hidden: return DynamicIsland.size.width
+        case .compact: return DynamicIsland.size.width + 52
+        case .bubble: return Self.bubbleWidth
+        case .panel: return .infinity
+        }
+    }
+
+    private func cornerRadius(for layout: IslandLayout) -> CGFloat {
+        switch layout {
+        case .hidden, .compact: return DynamicIsland.size.height / 2
+        case .bubble: return 30
+        case .panel: return 36
+        }
+    }
+
+    /// Réussite : une coche qui se dessine et un mot, centrés sous l'île.
+    private var bubbleRow: some View {
+        HStack(spacing: 7) {
+            DrawnCheckmark(isAnimated: !reduceMotion)
+                .frame(width: 17, height: 17)
+            Text("Synchronisé")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 1)
+        .padding(.bottom, 12)
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     }
 
     // MARK: - Bandeau (appareils sans Dynamic Island)
@@ -164,7 +233,7 @@ struct SyncBanner: View {
             if island != nil { Spacer(minLength: 0) }
 
             if isFailure {
-                Button("Réessayer", action: retry)
+                Button(needsLogin ? "Se reconnecter" : "Réessayer", action: retry)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.fuel)
                     .frame(minHeight: 44)
@@ -180,6 +249,11 @@ struct SyncBanner: View {
         }
         .foregroundStyle(Theme.textPrimary)
         .buttonStyle(.plain)
+    }
+
+    private var needsLogin: Bool {
+        if case .failure(_, needsLogin: true) = state { return true }
+        return false
     }
 
     private var isFailure: Bool {
@@ -218,15 +292,77 @@ struct SyncBanner: View {
 
     private var detail: String? {
         switch state {
-        case .failure(let reason): return reason
+        case .failure(let reason, _): return reason
         case .success where !warnings.isEmpty: return warnings.joined(separator: "\n")
         default: return nil
         }
     }
 }
 
+/// Coche tracée à l'apparition : l'anneau se referme, puis la coche se dessine.
+private struct DrawnCheckmark: View {
+    let isAnimated: Bool
+
+    @State private var ring: CGFloat = 0
+    @State private var tick: CGFloat = 0
+
+    private let stroke = StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round)
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .trim(from: 0, to: ring)
+                .stroke(Theme.batteryGreen, style: stroke)
+                .rotationEffect(.degrees(-90))
+            CheckmarkShape()
+                .trim(from: 0, to: tick)
+                .stroke(Theme.batteryGreen, style: stroke)
+        }
+        .accessibilityHidden(true)
+        .onAppear {
+            guard isAnimated else {
+                ring = 1
+                tick = 1
+                return
+            }
+            withAnimation(.easeInOut(duration: 0.4).delay(0.1)) { ring = 1 }
+            withAnimation(.easeOut(duration: 0.25).delay(0.45)) { tick = 1 }
+        }
+    }
+}
+
+private struct CheckmarkShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + rect.width * 0.29, y: rect.minY + rect.height * 0.52))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.44, y: rect.minY + rect.height * 0.67))
+        path.addLine(to: CGPoint(x: rect.minX + rect.width * 0.71, y: rect.minY + rect.height * 0.35))
+        return path
+    }
+}
+
+/// Toucher l'écran relance le cycle synchronisation → réussite.
 #Preview("Dynamic Island") {
-    SyncBanner(state: .success(Date()), warnings: [], island: DynamicIsland(safeAreaTop: 62)) {}
+    @Previewable @State var state: DashboardSyncState = .loading
+    @Previewable @State var run = 0
+
+    SyncBanner(state: state, warnings: [], island: DynamicIsland(safeAreaTop: 62)) {}
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.background)
+        .contentShape(.rect)
+        .onTapGesture { run += 1 }
+        .task(id: run) {
+            state = .loading
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            state = .success(Date())
+        }
+        .ignoresSafeArea()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Dynamic Island : échec") {
+    SyncBanner(state: .failure("Service Citroën indisponible (503)."), warnings: [], island: DynamicIsland(safeAreaTop: 62)) {}
         .frame(maxHeight: .infinity, alignment: .top)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
